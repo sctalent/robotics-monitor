@@ -50,8 +50,9 @@ const empty = text => '<div class="empty">' + escape(text) + '</div>';
 const badge = value => '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(String(value).replaceAll('_',' ')) + '</span>';
 const PROTOCOL_REPO = 'openroboto-subnet';
 const GITHUB_REFRESH_MS = 450_000;
-const PRICE_REFRESH_MS = 30_000;
-const LIVE_QUOTE_MAX_AGE_MS = 120_000;
+const PRICE_REFRESH_MS = 450_000;
+// Allow one polling interval plus the finalized-block and server-cache windows.
+const LIVE_QUOTE_MAX_AGE_MS = PRICE_REFRESH_MS + 150_000;
 const OP = 'https://openroboto.ai/';
 const explorer = 'https://bittensor.ai/explorer/account/';
 const trackCatalog = [
@@ -205,7 +206,7 @@ function renderOverview() {
     ['block', 'Chain block', graph?.block_number == null ? '—' : '#' + number.format(graph.block_number), graph ? 'Snapshot · ' + date(graph.captured_at) : 'Metagraph snapshot'],
     ['users', 'Registered UIDs', graph?.neuron_count == null ? '—' : number.format(graph.neuron_count), graph ? rows.filter(row => row.validator_permit).length + ' with validator permits' : 'Finney mainnet'],
     ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', totalTao === null ? 'Total last-epoch UID rewards' :
-      '≈ ' + amt(totalTao) + ' TAO at ' + (quote.current ? 'current' : 'last known') + ' spot'],
+      '≈ ' + amt(totalTao) + ' TAO at ' + (quote.current ? 'quoted' : 'last known') + ' spot'],
     ['layers', 'Active tracks', state.data.tracks ? getTracks().filter(track => track.active).length : '—', state.data.tracks ? getTracks().length + ' track categories' : 'Public competitions'],
   ];
   $('metrics').innerHTML = cards.map(([symbol, label, value, sub]) => '<div class="metric"><span class="metric-label"><span class="metric-icon">' + icon(symbol) + '</span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('');
@@ -343,7 +344,7 @@ function spotNote() {
   const label = quote.current ? 'Finalized Finney spot price' : 'Last known spot price';
   return '<div class="table-note"><strong>1 α ≈ ' + spotFormat.format(quote.spotPrice) + ' TAO</strong> · ' + label + block +
     ' · ' + escape(quoteDateFormat.format(new Date(quote.capturedAt))) +
-    '<br>TAO estimates use this quote before swap fees and price impact. Updates every 30 seconds while visible. ' +
+    '<br>TAO estimates use this quote before swap fees and price impact. Checked every 7 minutes 30 seconds while visible. ' +
     link('https://subnetalpha.ai/subnet/openroboto/', 'Compare on SubnetAlpha ↗') + '</div>';
 }
 
@@ -616,11 +617,24 @@ function pollGithub() {
   }
 }
 
+let lastPriceRefresh = 0;
+let priceRefreshTimer;
+function refreshPrice(force = false) {
+  lastPriceRefresh = Date.now();
+  clearTimeout(priceRefreshTimer);
+  priceRefreshTimer = setTimeout(pollPrice, PRICE_REFRESH_MS);
+  load('price', '/api/price', force);
+}
+
+function pollPrice() {
+  if (!document.hidden) refreshPrice(true);
+}
+
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 window.addEventListener('hashchange', setPage);
 $('refresh').addEventListener('click', () => {
   refresh(true);
-  load('price', '/api/price', true);
+  refreshPrice(true);
   refreshGithubActivity(true);
 });
 $('csv').addEventListener('click', exportCsv);
@@ -684,18 +698,14 @@ document.addEventListener('click', async event => {
 
 setPage();
 refresh();
-load('price', '/api/price');
+refreshPrice();
 refreshGithubActivity();
 function poll() {
   if (!document.hidden) refresh(true, Date.now() - lastFullRefresh >= 300000);
 }
 setInterval(poll, 60000);
-function pollPrice() {
-  if (!document.hidden) load('price', '/api/price', true);
-}
-setInterval(pollPrice, PRICE_REFRESH_MS);
 document.addEventListener('visibilitychange', () => {
   if (Date.now() - lastFullRefresh >= 300000) poll();
-  if (Date.now() - (Date.parse(state.data.price?.checkedAt) || 0) >= PRICE_REFRESH_MS) pollPrice();
+  if (Date.now() - lastPriceRefresh >= PRICE_REFRESH_MS) pollPrice();
   pollGithub();
 });
