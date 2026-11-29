@@ -1,3 +1,5 @@
+import { createGitHubReader } from './github-watch.js';
+
 const $ = id => document.getElementById(id);
 const icons = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -82,17 +84,58 @@ function repoFeed(repo, feed, branch = '', page = 1) {
   return query('/api/github', { repo, feed, branch, page });
 }
 
+const browserGitHubCache = new Map();
+const browserGitHub = createGitHubReader(async path => {
+  const response = await fetch('https://api.github.com' + path, {
+    credentials: 'omit',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new Error('GitHub returned HTTP ' + response.status + '.');
+  return { data: await response.json(), hasMore: /rel="next"/.test(response.headers.get('link') || '') };
+}, async (key, ttl, loader) => {
+  const previous = browserGitHubCache.get(key);
+  if (previous?.expires > Date.now()) return previous.data;
+  try {
+    const data = await loader();
+    browserGitHubCache.set(key, { data, expires: Date.now() + ttl * 1000 });
+    return data;
+  } catch (error) {
+    if (previous) return { ...previous.data, stale: true };
+    throw error;
+  }
+});
+
+async function readFeed(path) {
+  const response = await fetch(path, { cache: 'no-cache', signal: AbortSignal.timeout(23000) });
+  const data = await response.json();
+  const global = path === '/api/github-watch';
+  const partial = data.commitsIncomplete || data.pullsIncomplete;
+  if ((global || path.startsWith('/api/github?')) && (response.status === 429 || data.stale || partial)) {
+    try {
+      const params = new URLSearchParams(path.split('?')[1]);
+      const fallback = global ? await browserGitHub.readGitHubWatch() :
+        await browserGitHub.readGitHub(params.get('repo'), params.get('feed'), params.get('branch'), Number(params.get('page')));
+      if (!response.ok || !(fallback.commitsIncomplete || fallback.pullsIncomplete) ||
+          (partial && fallback.data.length > data.data.length)) {
+        return { ...fallback, checkedAt: new Date().toISOString() };
+      }
+    } catch {
+      // Keep the hosted result and its original status when GitHub is also unavailable in the browser.
+    }
+  }
+  if (!response.ok) {
+    throw new Error((data.error || 'Source unavailable.') + (data.retryAt ? ' Retry after ' + date(data.retryAt) + '.' : ''));
+  }
+  return data;
+}
+
 async function load(key, path, force = false) {
   if (state.requests[key]) return state.requests[key];
   if (!force && state.data[key]) return state.data[key];
   delete state.errors[key];
   state.requests[key] = (async () => {
     try {
-      const response = await fetch(path, { cache: 'no-cache', signal: AbortSignal.timeout(23000) });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error((data.error || 'Source unavailable.') + (data.retryAt ? ' Retry after ' + date(data.retryAt) + '.' : ''));
-      }
+      const data = await readFeed(path);
       state.data[key] = data;
       if (data.stale) state.errors[key] = data.warning || 'Source unavailable. Showing cached data.';
       return data;
