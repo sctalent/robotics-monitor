@@ -7,8 +7,11 @@ const ALPHA_PRECOMPILE = '0x0000000000000000000000000000000000000808';
 // ABI selector for getAlphaPrice(uint16), followed by the subnet ID as a 32-byte ABI argument.
 const SN80_PRICE_CALL = '0x69e38bc3' + (80).toString(16).padStart(64, '0');
 const GITHUB = 'https://api.github.com';
+const GITHUB_WEB = 'https://github.com';
+const GITHUB_ORG = 'openroboto-ai';
 const GITHUB_CACHE_SECONDS = 450;
 const memory = new Map();
+let githubCoreRetryAt = 0;
 
 class SourceError extends Error {
   constructor(service, response) {
@@ -36,8 +39,85 @@ function openRoboto(path, headers) {
   return upstream(OPENROBOTO + path, 'OpenRoboto', headers);
 }
 
-function github(path) {
-  return upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
+async function github(path) {
+  const search = path.startsWith('/search/');
+  try {
+    if (!search && Date.now() < githubCoreRetryAt) {
+      throw Object.assign(new Error('GitHub rate limit reached.'), { status: 429, retryAt: githubCoreRetryAt });
+    }
+    return await upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
+  } catch (error) {
+    if (search || error.status !== 429) throw error;
+    githubCoreRetryAt = error.retryAt || Date.now() + 60000;
+    const alternative = await readPublicGitHub(path).catch(() => null);
+    if (alternative) return alternative;
+    throw error;
+  }
+}
+
+async function githubDocument(path) {
+  const response = await fetch(GITHUB_WEB + path, {
+    headers: { 'User-Agent': 'OpenRoboto-Monitor/1.0' },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new SourceError('GitHub', response);
+  return response.text();
+}
+
+function atomValue(source, tag) {
+  const value = source.match(new RegExp('<' + tag + '>([\\s\\S]*?)</' + tag + '>'))?.[1]?.trim();
+  const entities = { amp: '&', lt: '<', gt: '>', apos: "'", quot: '"' };
+  return value?.replace(/&(amp|lt|gt|apos|quot|#x[0-9a-f]+|#\d+);/gi, (match, entity) => {
+    if (!entity.startsWith('#')) return entities[entity] || match;
+    const code = entity.startsWith('#x') ? parseInt(entity.slice(2), 16) : Number(entity.slice(1));
+    return Number.isInteger(code) && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
+async function readPublicGitHub(path) {
+  const url = new URL(path, GITHUB);
+  const page = Number(url.searchParams.get('page') || '1');
+  if (url.pathname === '/orgs/' + GITHUB_ORG + '/repos') {
+    const document = await githubDocument('/orgs/' + GITHUB_ORG + '/repositories?type=public&page=' + page);
+    for (const match of document.matchAll(/<script[^>]*data-target="react-app\.embeddedData"[^>]*>([\s\S]*?)<\/script>/g)) {
+      const listing = JSON.parse(match[1]).payload?.orgReposPageRoute;
+      if (Array.isArray(listing?.repositories)) {
+        const data = listing.repositories.filter(row => row.type === 'Public' && row.owner === GITHUB_ORG);
+        return { data, hasMore: listing.pageCount > page };
+      }
+    }
+    return null;
+  }
+  const match = url.pathname.match(/^\/repos\/openroboto-ai\/([a-zA-Z0-9_.-]+)\/(branches|commits|pulls)$/);
+  if (!match) return null;
+  const [, repo, feed] = match;
+  const base = '/' + GITHUB_ORG + '/' + repo;
+  if (feed === 'pulls') {
+    const params = new URLSearchParams({ q: 'repo:' + GITHUB_ORG + '/' + repo + ' is:pr', sort: 'updated', order: 'desc', per_page: '20', page: String(page) });
+    const { data, hasMore } = await github('/search/issues?' + params);
+    return { data: data.items, hasMore };
+  }
+  if (page !== 1) return null;
+  if (feed === 'branches') {
+    const refs = await githubDocument(base + '.git/info/refs?service=git-upload-pack');
+    if (!refs.includes('# service=git-upload-pack')) return null;
+    const data = Array.from(refs.matchAll(/([a-f0-9]{40}) refs\/heads\/([^\r\n]+)\n/g),
+      ([, sha, name]) => ({ name, commit: { sha } }));
+    return { data, hasMore: false };
+  }
+  const ref = url.searchParams.get('sha')?.replace(/^heads\//, '');
+  if (!ref) return null;
+  const atom = await githubDocument(base + '/commits/' + encodeURIComponent(ref) + '.atom');
+  if (!atom.includes('<feed')) return null;
+  const data = Array.from(atom.matchAll(/<entry>([\s\S]*?)<\/entry>/g), ([, entry]) => {
+    const sha = atomValue(entry, 'id')?.match(/[a-f0-9]{40}$/)?.[0];
+    if (!sha) return null;
+    return {
+      sha, html_url: GITHUB_WEB + base + '/commit/' + sha,
+      commit: { message: atomValue(entry, 'title') || sha, author: { name: atomValue(entry, 'name') }, committer: { date: atomValue(entry, 'updated') } },
+    };
+  }).filter(Boolean).slice(0, 20);
+  return { data, hasMore: false, historyLimited: true };
 }
 
 async function finneyRpc(endpoint, method, params) {

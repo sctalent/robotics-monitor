@@ -607,7 +607,9 @@ function renderGitHub() {
   const scope = global && feed !== 'pulls' ? '<div class="table-note">Up to 20 recent commits per branch. Select a repository and branch to browse its full history.</div>' : '';
   const prLimit = global && feed !== 'commits' && result.pullsTruncated ?
     '<div class="table-note">Showing the 100 most recently updated pull requests. Select a repository and Pull requests to browse its full history.</div>' : '';
-  $('git-results').innerHTML = note(key) + (global ? watchWarnings(result, feed) : '') + scope + prLimit +
+  const historyLimit = result.historyLimited ? '<div class="table-note">Showing recent commits from GitHub’s public feed. ' +
+    link(githubName(repo) + '/commits/' + encodeURIComponent(branch), 'Full history on GitHub ↗') + '</div>' : '';
+  $('git-results').innerHTML = note(key) + (global ? watchWarnings(result, feed) : '') + scope + prLimit + historyLimit +
     (visible.length ? activityList(visible) : empty('No ' + (feed === 'pulls' ? 'pull requests' : feed === 'commits' ? 'commits' : 'activity') + ' in this view.')) +
     pager('git-page', 'Page ' + currentPage, currentPage > 1, global ? offset + pageSize < rows.length : result.hasMore);
 }

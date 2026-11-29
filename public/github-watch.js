@@ -106,7 +106,7 @@ export function createGitHubReader(github, cache) {
       if (feed === 'pulls') return pullRow(row, repo);
       return { ...commitRow(row, repo), branches: branch ? [branch] : [] };
     });
-    return { data, hasMore: result.hasMore };
+    return { data, hasMore: result.hasMore, historyLimited: result.historyLimited };
   }
 
   return { readRepos, readGitHub, readGitHubWatch };
