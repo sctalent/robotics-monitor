@@ -1,6 +1,11 @@
 const OPENROBOTO = 'https://api.openroboto.ai';
 const CHAIN = 'https://api.metagraph.sh/api/v1';
 const METAGRAPH = CHAIN + '/subnets/80/metagraph';
+const FINNEY_RPC = 'https://lite.chain.opentensor.ai';
+const FALLBACK_FINNEY_RPC = 'https://bittensor-finney.api.onfinality.io/public';
+const ALPHA_PRECOMPILE = '0x0000000000000000000000000000000000000808';
+// ABI selector for getAlphaPrice(uint16), followed by the subnet ID as a 32-byte ABI argument.
+const SN80_PRICE_CALL = '0x69e38bc3' + (80).toString(16).padStart(64, '0');
 const GITHUB = 'https://api.github.com';
 const ORG = 'openroboto-ai';
 const GITHUB_CACHE_SECONDS = 450;
@@ -36,6 +41,42 @@ function github(path) {
   return upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
 }
 
+async function finneyRpc(endpoint, method, params) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'OpenRoboto-Monitor/1.0' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    signal: AbortSignal.timeout(4000),
+  });
+  if (!response.ok) throw new SourceError('Finney RPC', response);
+  const { result, error } = await response.json();
+  if (error || result == null) throw new Error('Finney RPC returned no result for ' + method + '.');
+  return result;
+}
+
+async function finalizedPrice(endpoint) {
+  const block = await finneyRpc(endpoint, 'eth_getBlockByNumber', ['finalized', false]);
+  const blockNumber = Number(block.number);
+  const time = Number(block.timestamp) * 1000;
+  const age = Date.now() - time;
+  if (!Number.isSafeInteger(blockNumber) || blockNumber <= 0 || !Number.isFinite(age) || age < -30000 || age > 120000) {
+    throw new Error('Finney returned an outdated or invalid finalized block.');
+  }
+  const raw = await finneyRpc(endpoint, 'eth_call', [{ to: ALPHA_PRECOMPILE, data: SN80_PRICE_CALL }, block.number]);
+  if (typeof raw !== 'string' || !/^0x[a-f0-9]{64}$/i.test(raw)) throw new Error('Finney returned an invalid alpha price.');
+  const spotPrice = Number(BigInt(raw)) / 1e18;
+  if (spotPrice <= 0) throw new Error('SN80 has no positive spot price at this block.');
+  return { data: { spotPrice, block: blockNumber, capturedAt: new Date(time).toISOString() } };
+}
+
+async function readPrice() {
+  try {
+    return await finalizedPrice(FINNEY_RPC);
+  } catch {
+    return finalizedPrice(FALLBACK_FINNEY_RPC);
+  }
+}
+
 async function readEconomics() {
   const { data } = (await upstream(CHAIN + '/economics?netuid=80&limit=1', 'Metagraphed')).data;
   const subnet = data.subnets.find(row => row.netuid === 80);
@@ -46,6 +87,7 @@ async function readEconomics() {
       poolTaoPerBlock: subnet.tao_in_emission_tao,
       ownerHotkey: subnet.owner_hotkey,
       capturedAt: data.captured_at,
+      block: subnet.block,
     },
   };
 }
@@ -152,6 +194,7 @@ function apiRoute(url) {
   const integer = /^[1-9]\d{0,6}$/;
   const id = params.get('id') || '';
   if (url.pathname === '/api/metagraph') return [60, async () => (await upstream(METAGRAPH, 'Metagraphed')).data];
+  if (url.pathname === '/api/price') return [30, readPrice];
   if (url.pathname === '/api/economics') return [60, readEconomics];
   if (url.pathname === '/api/owner-cut') return [300, readOwnerCut];
   if (url.pathname === '/api/tracks') return [300, readTracks];

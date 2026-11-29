@@ -37,8 +37,10 @@ function link(href, text, classes = '') {
 
 const number = new Intl.NumberFormat('en');
 const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 6, minimumFractionDigits: 2 });
+const spotFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 9, minimumFractionDigits: 6 });
 const percentFormat = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 3 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const quoteDateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 const amt = value => typeof value === 'number' && Number.isFinite(value) ? amountFormat.format(value) : '—';
 const pct = value => typeof value === 'number' && Number.isFinite(value) ? percentFormat.format(value) : '—';
 const toAlpha = value => value == null ? null : Number(value) / 1e9;
@@ -48,6 +50,8 @@ const empty = text => '<div class="empty">' + escape(text) + '</div>';
 const badge = value => '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(String(value).replaceAll('_',' ')) + '</span>';
 const PROTOCOL_REPO = 'openroboto-subnet';
 const GITHUB_REFRESH_MS = 450_000;
+const PRICE_REFRESH_MS = 30_000;
+const LIVE_QUOTE_MAX_AGE_MS = 120_000;
 const OP = 'https://openroboto.ai/';
 const explorer = 'https://bittensor.ai/explorer/account/';
 const trackCatalog = [
@@ -114,9 +118,18 @@ function note(key) {
 function metagraph() { return state.data.metagraph?.data; }
 function neurons() { return metagraph()?.neurons || []; }
 function economics() { return state.data.economics?.data; }
-function taoValue(alpha) {
-  const spot = economics()?.spotPrice;
-  return Number.isFinite(alpha) && Number.isFinite(spot) && spot > 0 ? alpha * spot : null;
+function spotQuote() {
+  const live = state.data.price?.data;
+  const snapshot = economics();
+  const quote = [live, snapshot].filter(item => item && Number.isFinite(item.spotPrice) &&
+    item.spotPrice > 0 && Number.isFinite(Date.parse(item.capturedAt)))
+    .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))[0];
+  if (!quote) return null;
+  const current = quote === live && !state.errors.price && Date.now() - Date.parse(quote.capturedAt) <= LIVE_QUOTE_MAX_AGE_MS;
+  return { ...quote, current };
+}
+function taoValue(alpha, quote = spotQuote()) {
+  return Number.isFinite(alpha) && quote ? alpha * quote.spotPrice : null;
 }
 function getRoles(row) {
   const ownerHotkey = state.data.ownerCut?.data?.hotkey || economics()?.ownerHotkey;
@@ -186,20 +199,24 @@ function renderOverview() {
   const graph = metagraph();
   const rows = neurons();
   const total = rows.filter(row => Number.isFinite(row.emission_tao)).reduce((sum, row) => sum + row.emission_tao, 0);
-  const totalTao = graph ? taoValue(total) : null;
+  const quote = spotQuote();
+  const totalTao = graph ? taoValue(total, quote) : null;
   const cards = [
     ['block', 'Chain block', graph?.block_number == null ? '—' : '#' + number.format(graph.block_number), graph ? 'Snapshot · ' + date(graph.captured_at) : 'Metagraph snapshot'],
     ['users', 'Registered UIDs', graph?.neuron_count == null ? '—' : number.format(graph.neuron_count), graph ? rows.filter(row => row.validator_permit).length + ' with validator permits' : 'Finney mainnet'],
-    ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', totalTao === null ? 'Total last-epoch UID rewards' : '≈ ' + amt(totalTao) + ' TAO at spot'],
+    ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', totalTao === null ? 'Total last-epoch UID rewards' :
+      '≈ ' + amt(totalTao) + ' TAO at ' + (quote.current ? 'current' : 'last known') + ' spot'],
     ['layers', 'Active tracks', state.data.tracks ? getTracks().filter(track => track.active).length : '—', state.data.tracks ? getTracks().length + ' track categories' : 'Public competitions'],
   ];
   $('metrics').innerHTML = cards.map(([symbol, label, value, sub]) => '<div class="metric"><span class="metric-label"><span class="metric-icon">' + icon(symbol) + '</span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('');
   $('overview-tracks').innerHTML = getTracks().map(track => trackCard(track)).join('');
   $('overview-emissions').innerHTML = !graph ? unavailable('metagraph', 'Loading on-chain emissions…') :
-    note('metagraph') + '<ul class="activity-list">' + [...rows].sort(byEmission).slice(0, 5).map(row =>
-      '<li><span class="emission-rank">#' + row.uid + '</span><div><strong>UID ' + row.uid + '</strong><small class="mono" title="' + escape(row.coldkey) + '">' + escape(short(row.coldkey)) +
+    note('metagraph') + '<ul class="activity-list">' + [...rows].sort(byEmission).slice(0, 5).map(row => {
+      const estimate = taoValue(row.emission_tao, quote);
+      return '<li><span class="emission-rank">#' + row.uid + '</span><div><strong>UID ' + row.uid + '</strong><small class="mono" title="' + escape(row.coldkey) + '">' + escape(short(row.coldkey)) +
       ' · ' + getRoles(row).join(' / ') + '</small></div><div class="activity-tail"><strong>' + amt(row.emission_tao) + ' α</strong>' +
-      (taoValue(row.emission_tao) === null ? '' : '<small>≈ ' + amt(taoValue(row.emission_tao)) + ' TAO</small>') + '</div></li>').join('') + '</ul>';
+      (estimate === null ? '' : '<small>≈ ' + amt(estimate) + ' TAO</small>') + '</div></li>';
+    }).join('') + '</ul>';
   const commits = state.data.previewCommits?.data || [];
   const pulls = state.data.previewPulls?.data || [];
   const combined = [...commits, ...pulls].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
@@ -319,12 +336,15 @@ function pager(key, text, hasPrevious, hasNext) {
 }
 
 function spotNote() {
-  const quote = economics();
-  const priced = taoValue(1);
-  const basis = priced === null ? 'The spot quote is unavailable.' :
-    'The ' + date(quote.capturedAt) + ' spot quote values 1 α at ' + amt(priced) + ' TAO.';
-  return '<div class="table-note">Estimated TAO = SN80 alpha × the latest reported pool spot price. Actual swap proceeds depend on price impact and fees. ' +
-    escape(basis) + '</div>';
+  const quote = spotQuote();
+  if (!quote) return '<div class="table-note">' +
+    (state.errors.price ? 'The spot price is unavailable.' : 'Loading the SN80 spot price…') + '</div>';
+  const block = Number.isSafeInteger(quote.block) ? ' · Block #' + number.format(quote.block) : '';
+  const label = quote.current ? 'Finalized Finney spot price' : 'Last known spot price';
+  return '<div class="table-note"><strong>1 α ≈ ' + spotFormat.format(quote.spotPrice) + ' TAO</strong> · ' + label + block +
+    ' · ' + escape(quoteDateFormat.format(new Date(quote.capturedAt))) +
+    '<br>TAO estimates use this quote before swap fees and price impact. Updates every 30 seconds while visible. ' +
+    link('https://subnetalpha.ai/subnet/openroboto/', 'Compare on SubnetAlpha ↗') + '</div>';
 }
 
 function renderOwnerCut() {
@@ -454,15 +474,17 @@ function exportCsv() {
   const grouped = state.emission === 'coldkey';
   const rows = filteredEmissions();
   const weights = state.data.weights?.data || {};
-  const spot = taoValue(1);
+  const quote = spotQuote();
+  const priceColumns = ['estimated_tao', 'spot_tao_per_alpha', 'spot_block', 'spot_timestamp'];
+  const priceValues = alpha => [taoValue(alpha, quote), quote?.spotPrice, quote?.block, quote?.capturedAt];
   const body = grouped
-    ? [['coldkey', 'uids', 'roles', 'chain_status', 'emission_alpha', 'estimated_tao', 'spot_tao_per_alpha', 'backend_weight'],
+    ? [['coldkey', 'uids', 'roles', 'chain_status', 'emission_alpha', ...priceColumns, 'backend_weight'],
         ...groupByColdkey(rows).map(row => [row.coldkey, row.rows.map(uid => uid.uid).join(' '),
           [...new Set(row.rows.flatMap(getRoles))].join(' / '), [...new Set(row.rows.map(chainStatus))].join(' / '),
-          row.emission, taoValue(row.emission), spot, row.weight])]
-    : [['uid', 'role', 'chain_status', 'coldkey', 'hotkey', 'emission_alpha', 'estimated_tao', 'spot_tao_per_alpha', 'backend_weight'],
+          row.emission, ...priceValues(row.emission), row.weight])]
+    : [['uid', 'role', 'chain_status', 'coldkey', 'hotkey', 'emission_alpha', ...priceColumns, 'backend_weight'],
         ...rows.map(row => [row.uid, getRoles(row).join(' / '), chainStatus(row), row.coldkey, row.hotkey,
-          row.emission_tao, taoValue(row.emission_tao), spot, weights[row.hotkey]])];
+          row.emission_tao, ...priceValues(row.emission_tao), weights[row.hotkey]])];
   const text = body.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const anchor = document.createElement('a');
@@ -598,6 +620,7 @@ for (const element of document.querySelectorAll('[data-icon]')) element.innerHTM
 window.addEventListener('hashchange', setPage);
 $('refresh').addEventListener('click', () => {
   refresh(true);
+  load('price', '/api/price', true);
   refreshGithubActivity(true);
 });
 $('csv').addEventListener('click', exportCsv);
@@ -661,12 +684,18 @@ document.addEventListener('click', async event => {
 
 setPage();
 refresh();
+load('price', '/api/price');
 refreshGithubActivity();
 function poll() {
   if (!document.hidden) refresh(true, Date.now() - lastFullRefresh >= 300000);
 }
 setInterval(poll, 60000);
+function pollPrice() {
+  if (!document.hidden) load('price', '/api/price', true);
+}
+setInterval(pollPrice, PRICE_REFRESH_MS);
 document.addEventListener('visibilitychange', () => {
   if (Date.now() - lastFullRefresh >= 300000) poll();
+  if (Date.now() - (Date.parse(state.data.price?.checkedAt) || 0) >= PRICE_REFRESH_MS) pollPrice();
   pollGithub();
 });
