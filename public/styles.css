@@ -168,6 +168,7 @@ tbody tr:hover { background: #fbfaff; }
 .activity-list strong, .activity-list a { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 700; }
 .activity-list a:hover { color: var(--accent-dark); }
 .activity-list small { color: var(--muted); display: block; font-size: 11px; }
+.activity-list .activity-meta { overflow-wrap: anywhere; }
 .activity-list .row-icon svg { width: 16px; height: 16px; }
 .activity-tail { text-align: right; }
 .emission-rank { color: var(--accent-dark); background: var(--accent-light); min-width: 35px; font-variant-numeric: tabular-nums; display: grid; place-items: center; padding: 5px; border-radius: 7px; font-weight: 700; font-size: 11px; }
