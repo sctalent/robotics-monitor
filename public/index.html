@@ -74,7 +74,8 @@
         <div class="panel-heading"><div><h2 id="emission-title">On-chain distribution</h2><p id="emission-description">Last-epoch rewards in SN80 alpha.</p></div><button class="button" id="csv"><span data-icon="download"></span>Export CSV</button></div>
         <div class="table-controls" id="emission-controls">
           <label class="search"><span data-icon="search"></span><input type="search" id="uid-search" placeholder="Search UID, coldkey, or hotkey" aria-label="Search UID, coldkey, or hotkey"></label>
-          <label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Burn</option></select></label>
+          <label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Owner</option><option>Burn</option></select></label>
+          <label class="select"><span class="sr-only">Chain status</span><select id="chain-status"><option value="">All chain statuses</option><option>Active</option><option>Inactive</option></select></label>
           <label class="check"><input type="checkbox" id="positive"> Emission only</label>
           <label class="check"><input type="checkbox" id="watch-only"> Watched only</label>
         </div>
@@ -83,7 +84,7 @@
     </section>
 
     <section id="github" class="view" hidden>
-      <div class="view-heading"><h1>GitHub activity</h1><p>Follow commits by branch and pull requests as their status changes.</p></div>
+      <div class="view-heading"><h1>GitHub activity</h1><p>Commits and pull requests refresh every 7 minutes 30 seconds while this tab is visible.</p></div>
       <section class="panel" aria-labelledby="repo-title">
         <div class="panel-heading"><div><h2 id="repo-title">Repository activity</h2><p id="git-meta">Public OpenRoboto repositories</p></div><a class="button" id="repo-link" href="https://github.com/openroboto-ai/openroboto-subnet" target="_blank" rel="noopener">Open on GitHub <span data-icon="out"></span></a></div>
         <div class="table-controls">

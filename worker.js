@@ -3,6 +3,7 @@ const CHAIN = 'https://api.metagraph.sh/api/v1';
 const METAGRAPH = CHAIN + '/subnets/80/metagraph';
 const GITHUB = 'https://api.github.com';
 const ORG = 'openroboto-ai';
+const GITHUB_CACHE_SECONDS = 450;
 const memory = new Map();
 
 class SourceError extends Error {
@@ -33,6 +34,33 @@ function openRoboto(path, headers) {
 
 function github(path) {
   return upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
+}
+
+async function readEconomics() {
+  const { data } = (await upstream(CHAIN + '/economics?netuid=80&limit=1', 'Metagraphed')).data;
+  const subnet = data.subnets.find(row => row.netuid === 80);
+  if (!subnet) throw new Error('SN80 economics are unavailable.');
+  return {
+    data: {
+      spotPrice: subnet.spot_price_tao,
+      poolTaoPerBlock: subnet.tao_in_emission_tao,
+      ownerHotkey: subnet.owner_hotkey,
+      capturedAt: data.captured_at,
+    },
+  };
+}
+
+async function readOwnerCut() {
+  const { data } = (await upstream(CHAIN + '/subnets/80/owner-cut', 'Metagraphed')).data;
+  return {
+    data: {
+      hotkey: data.owner_hotkey,
+      coldkey: data.owner_coldkey,
+      days: data.window_days,
+      rate: data.accrual?.owner_cut,
+      accruedAlpha: data.accrual?.alpha,
+    },
+  };
 }
 
 async function readTracks() {
@@ -124,6 +152,8 @@ function apiRoute(url) {
   const integer = /^[1-9]\d{0,6}$/;
   const id = params.get('id') || '';
   if (url.pathname === '/api/metagraph') return [60, async () => (await upstream(METAGRAPH, 'Metagraphed')).data];
+  if (url.pathname === '/api/economics') return [60, readEconomics];
+  if (url.pathname === '/api/owner-cut') return [300, readOwnerCut];
   if (url.pathname === '/api/tracks') return [300, readTracks];
   if (url.pathname === '/api/weights') return [300, readWeights];
   if (url.pathname === '/api/settlements') return [300, async () => (await openRoboto('/api/v1/settlements?limit=100')).data];
@@ -141,7 +171,7 @@ function apiRoute(url) {
   const feed = params.get('feed');
   if (url.pathname === '/api/github' && /^[a-zA-Z0-9_.-]{1,100}$/.test(repo) && !/^\.{1,2}$/.test(repo) &&
       branch.length <= 250 && integer.test(page) && ['branches', 'pulls', 'commits'].includes(feed)) {
-    return [300, () => readGitHub(repo, feed, branch, Number(page))];
+    return [GITHUB_CACHE_SECONDS, () => readGitHub(repo, feed, branch, Number(page))];
   }
   return null;
 }

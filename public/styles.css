@@ -111,6 +111,8 @@ main { margin-left: 228px; }
 .badge.active, .badge.open, .badge.live, .badge.in-pool { background: var(--green-bg); color: var(--green); }
 .badge.paused, .badge.paying, .badge.unavailable { background: var(--amber-bg); color: var(--amber); }
 .badge.merged, .badge.champion, .badge.validator { background: var(--accent-light); color: var(--accent-dark); }
+.badge.owner { background: var(--amber-bg); color: var(--amber); }
+.badge-list { display: flex; flex-wrap: wrap; gap: 4px; }
 .badge.closed, .badge.burn { background: #ffecef; color: #9c354d; }
 .badge.active::before, .badge.live::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .overview-panels { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; align-items: start; }

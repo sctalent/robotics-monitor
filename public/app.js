@@ -47,6 +47,7 @@ const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.sl
 const empty = text => '<div class="empty">' + escape(text) + '</div>';
 const badge = value => '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(String(value).replaceAll('_',' ')) + '</span>';
 const PROTOCOL_REPO = 'openroboto-subnet';
+const GITHUB_REFRESH_MS = 450_000;
 const OP = 'https://openroboto.ai/';
 const explorer = 'https://bittensor.ai/explorer/account/';
 const trackCatalog = [
@@ -112,7 +113,22 @@ function note(key) {
 
 function metagraph() { return state.data.metagraph?.data; }
 function neurons() { return metagraph()?.neurons || []; }
-function getRole(row) { return row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner'; }
+function economics() { return state.data.economics?.data; }
+function taoValue(alpha) {
+  const spot = economics()?.spotPrice;
+  return Number.isFinite(alpha) && Number.isFinite(spot) && spot > 0 ? alpha * spot : null;
+}
+function getRoles(row) {
+  const ownerHotkey = state.data.ownerCut?.data?.hotkey || economics()?.ownerHotkey;
+  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
+  return row.hotkey && row.hotkey === ownerHotkey ? ['Owner', role] : [role];
+}
+function chainStatus(row) {
+  return row.active === true ? 'Active' : row.active === false ? 'Inactive' : 'Unknown';
+}
+function badges(labels) {
+  return '<div class="badge-list">' + [...new Set(labels)].map(badge).join('') + '</div>';
+}
 function byEmission(a, b) { return (b.emission_tao ?? -1) - (a.emission_tao ?? -1) || a.uid - b.uid; }
 function settleRows() { return state.data.settlements?.data || []; }
 function githubName(repo) { return 'https://github.com/openroboto-ai/' + encodeURIComponent(repo); }
@@ -170,10 +186,11 @@ function renderOverview() {
   const graph = metagraph();
   const rows = neurons();
   const total = rows.filter(row => Number.isFinite(row.emission_tao)).reduce((sum, row) => sum + row.emission_tao, 0);
+  const totalTao = graph ? taoValue(total) : null;
   const cards = [
     ['block', 'Chain block', graph?.block_number == null ? '—' : '#' + number.format(graph.block_number), graph ? 'Snapshot · ' + date(graph.captured_at) : 'Metagraph snapshot'],
     ['users', 'Registered UIDs', graph?.neuron_count == null ? '—' : number.format(graph.neuron_count), graph ? rows.filter(row => row.validator_permit).length + ' with validator permits' : 'Finney mainnet'],
-    ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', 'Total last-epoch UID rewards'],
+    ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', totalTao === null ? 'Total last-epoch UID rewards' : '≈ ' + amt(totalTao) + ' TAO at spot'],
     ['layers', 'Active tracks', state.data.tracks ? getTracks().filter(track => track.active).length : '—', state.data.tracks ? getTracks().length + ' track categories' : 'Public competitions'],
   ];
   $('metrics').innerHTML = cards.map(([symbol, label, value, sub]) => '<div class="metric"><span class="metric-label"><span class="metric-icon">' + icon(symbol) + '</span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('');
@@ -181,7 +198,8 @@ function renderOverview() {
   $('overview-emissions').innerHTML = !graph ? unavailable('metagraph', 'Loading on-chain emissions…') :
     note('metagraph') + '<ul class="activity-list">' + [...rows].sort(byEmission).slice(0, 5).map(row =>
       '<li><span class="emission-rank">#' + row.uid + '</span><div><strong>UID ' + row.uid + '</strong><small class="mono" title="' + escape(row.coldkey) + '">' + escape(short(row.coldkey)) +
-      ' · ' + getRole(row) + '</small></div><div class="activity-tail"><strong>' + amt(row.emission_tao) + ' α</strong></div></li>').join('') + '</ul>';
+      ' · ' + getRoles(row).join(' / ') + '</small></div><div class="activity-tail"><strong>' + amt(row.emission_tao) + ' α</strong>' +
+      (taoValue(row.emission_tao) === null ? '' : '<small>≈ ' + amt(taoValue(row.emission_tao)) + ' TAO</small>') + '</div></li>').join('') + '</ul>';
   const commits = state.data.previewCommits?.data || [];
   const pulls = state.data.previewPulls?.data || [];
   const combined = [...commits, ...pulls].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
@@ -260,13 +278,15 @@ const emissionTabs = [['uid', 'By UID'], ['coldkey', 'By coldkey'], ['distributo
 function filteredEmissions() {
   const search = $('uid-search').value.trim().toLowerCase();
   const role = $('role').value;
+  const status = $('chain-status').value;
   const positive = $('positive').checked;
   const watched = $('watch-only').checked;
   return neurons().filter(row => {
     const matches = !search || (/^#?\d+$/.test(search)
       ? row.uid === Number(search.replace(/^#/, ''))
       : [row.hotkey, row.coldkey].some(key => key?.toLowerCase().includes(search)));
-    return matches && (!role || getRole(row) === role) && (!positive || row.emission_tao > 0) &&
+    return matches && (!role || getRoles(row).includes(role)) && (!status || chainStatus(row) === status) &&
+      (!positive || row.emission_tao > 0) &&
       (!watched || state.watch.has(row.hotkey) || state.watch.has(row.coldkey));
   }).sort(byEmission);
 }
@@ -298,13 +318,32 @@ function pager(key, text, hasPrevious, hasNext) {
     (hasNext ? '' : ' disabled') + '>Next</button></div></div>';
 }
 
+function spotNote() {
+  const quote = economics();
+  const priced = taoValue(1);
+  const basis = priced === null ? 'The spot quote is unavailable.' :
+    'The ' + date(quote.capturedAt) + ' spot quote values 1 α at ' + amt(priced) + ' TAO.';
+  return '<div class="table-note">Estimated TAO = SN80 alpha × the latest reported pool spot price. Actual swap proceeds depend on price impact and fees. ' +
+    escape(basis) + '</div>';
+}
+
+function renderOwnerCut() {
+  const owner = state.data.ownerCut?.data;
+  if (!owner) return unavailable('ownerCut', 'Loading the subnet owner allocation…');
+  const estimatedTao = taoValue(owner.accruedAlpha);
+  return note('ownerCut') + '<div class="table-note"><strong>Subnet owner allocation</strong> · ' + pct(owner.rate) +
+    ' · Estimated ' + escape(owner.days) + '-day accrual of ' + amt(owner.accruedAlpha) + ' α' +
+    (estimatedTao === null ? '' : ' ≈ ' + amt(estimatedTao) + ' TAO') +
+    '<br>Owner coldkey ' + keyCell(owner.coldkey) + ' · Protocol allocation is separate from the owner hotkey’s UID rewards below.</div>';
+}
+
 function renderEmissions() {
   $('emission-tabs').innerHTML = switcher(emissionTabs, state.emission, 'emission');
   const distributors = state.emission === 'distributors';
   $('emission-controls').hidden = distributors;
   $('csv').hidden = distributors;
   $('emission-title').textContent = distributors ? 'Distributor wallets and payouts' : state.emission === 'uid' ? 'On-chain distribution' : 'Coldkey distribution';
-  $('emission-description').textContent = distributors ? 'Transfer sources verified from published settlement transactions.' : 'Last-epoch rewards in SN80 alpha. Watch any UID hotkey or coldkey.';
+  $('emission-description').textContent = distributors ? 'Transfer sources verified from published settlement transactions.' : 'Last-epoch rewards with their estimated TAO value.';
   if (distributors) {
     $('emission-results').innerHTML = renderDistributors();
     return;
@@ -324,18 +363,24 @@ function renderEmissions() {
   const visible = rows.slice(start, start + size);
   $('csv').disabled = !rows.length;
   const weights = state.data.weights?.data || {};
+  const poolTao = economics()?.poolTaoPerBlock;
+  const poolNote = Number.isFinite(poolTao) ? '<div class="table-note">At the economics snapshot, the network sent ' + amt(poolTao) +
+    ' TAO per block into the SN80 pool.</div>' : '';
   const footnote = '<div class="table-note">Block #' + number.format(graph.block_number) + ' · ' + escape(date(graph.captured_at)) +
-    ' · OpenRoboto weights are validator recommendations. ' + (state.data.weights ? 'Weight feed checked ' + escape(date(state.data.weights.checkedAt)) + '.' : 'Weight feed pending.') + '</div>';
+    ' · Chain status reflects weight-setting activity. A miner can earn while inactive.' +
+    '<br>OpenRoboto weights are validator recommendations. ' + (state.data.weights ? 'Weight feed checked ' + escape(date(state.data.weights.checkedAt)) + '.' : 'Weight feed pending.') + '</div>';
   const output = grouped
-    ? table(['Coldkey', 'UIDs', ['Emission (α)'], ['Backend weight'], 'Watch'], visible.map(row => [
+    ? table(['Coldkey', 'UIDs', 'Role', 'Chain status', ['Emission (α)'], ['Est. TAO'], ['Backend weight'], 'Watch'], visible.map(row => [
         keyCell(row.coldkey), '<span class="mono">' + row.rows.map(item => '#' + item.uid).join(', ') + '</span>',
-        [amt(row.emission)], [pct(row.weight)], watchStar(row.coldkey),
+        badges(row.rows.flatMap(getRoles)), badges(row.rows.map(chainStatus)),
+        [amt(row.emission)], [amt(taoValue(row.emission))], [pct(row.weight)], watchStar(row.coldkey),
       ]))
-    : table(['UID', 'Role', 'Coldkey', 'Hotkey', ['Emission (α)'], ['Backend weight'], 'Watch'], visible.map(row => [
-        '<strong>#' + row.uid + '</strong>', badge(getRole(row)), keyCell(row.coldkey), keyCell(row.hotkey),
-        [amt(row.emission_tao)], [pct(weights[row.hotkey])], watchStar(row.hotkey),
+    : table(['UID', 'Role', 'Chain status', 'Coldkey', 'Hotkey', ['Emission (α)'], ['Est. TAO'], ['Backend weight'], 'Watch'], visible.map(row => [
+        '<strong>#' + row.uid + '</strong>', badges(getRoles(row)), badge(chainStatus(row)), keyCell(row.coldkey), keyCell(row.hotkey),
+        [amt(row.emission_tao)], [amt(taoValue(row.emission_tao))], [pct(weights[row.hotkey])], watchStar(row.hotkey),
       ]));
-  $('emission-results').innerHTML = note('metagraph') + note('weights') + footnote +
+  $('emission-results').innerHTML = note('metagraph') + note('economics') + note('weights') +
+    ($('role').value === 'Owner' ? renderOwnerCut() : '') + spotNote() + poolNote + footnote +
     (rows.length ? output + pager('uid-page', (start + 1) + '–' + (start + visible.length) + ' of ' + rows.length, start > 0, start + size < rows.length) : empty('No matching entries.'));
 }
 
@@ -352,11 +397,11 @@ const historicalPools = [
 function renderHistoricalPools() {
   return '<h3 class="split-heading">Historical distributor UIDs</h3><div class="table-note">Finney block #9,019,052 · ' +
     link('https://api.metagraph.sh/api/v1/blocks/9019052', 'Chain block ↗') + '</div>' +
-    table(['Historical UID', 'Prize pool', 'Coldkey', 'Hotkey', ['Epoch emission (α)'], 'Current UID'], historicalPools.map(pool => {
+    table(['Historical UID', 'Prize pool', 'Coldkey', 'Hotkey', ['Epoch emission (α)'], ['Est. TAO'], 'Current UID'], historicalPools.map(pool => {
       const current = currentByHotkey(pool.hotkey);
       return [
         '<strong>#' + pool.uid + '</strong>', escape(pool.track), keyCell(pool.coldkey), keyCell(pool.hotkey),
-        [amt(pool.emission)], current ? '#' + current.uid : metagraph() ? 'Unregistered' : '—',
+        [amt(pool.emission)], [amt(taoValue(pool.emission))], current ? '#' + current.uid : metagraph() ? 'Unregistered' : '—',
       ];
     }));
 }
@@ -376,18 +421,18 @@ function renderDistributors() {
     }
   }
   const chainTable = groups.size
-    ? table(['Current UID', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], 'Latest verified transfer'], Array.from(groups.values(), group => {
+    ? table(['Current UID', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], ['Est. TAO'], 'Latest verified transfer'], Array.from(groups.values(), group => {
         const row = currentByHotkey(group.hotkey);
         return [
           row ? '<strong>#' + row.uid + '</strong>' : metagraph() ? 'Unregistered' : '—',
-          keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)],
+          keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)], [amt(taoValue(row?.emission_tao))],
           link('https://api.metagraph.sh/api/v1/extrinsics/' + group.hash, amt(group.amount) + ' α ↗', 'detail-link') +
           '<small class="detail-label">' + date(group.observedAt) + ' · Seasons ' + [...group.pools].join(', ') + '</small>',
         ];
       }))
     : empty(pools.some(pool => state.requests['settlement-' + pool.competition_id]) ?
         'Checking settlement transfers against chain records…' : 'No sending wallets could be verified from the published transactions.');
-  return note('settlements') + note('metagraph') + chainTable + renderHistoricalPools() + pools.map(pool => {
+  return note('settlements') + note('metagraph') + note('economics') + spotNote() + chainTable + renderHistoricalPools() + pools.map(pool => {
     const key = 'settlement-' + pool.competition_id;
     const details = state.data[key];
     const plans = details?.data?.plans || [];
@@ -409,11 +454,15 @@ function exportCsv() {
   const grouped = state.emission === 'coldkey';
   const rows = filteredEmissions();
   const weights = state.data.weights?.data || {};
+  const spot = taoValue(1);
   const body = grouped
-    ? [['coldkey', 'uids', 'emission_alpha', 'backend_weight'],
-        ...groupByColdkey(rows).map(row => [row.coldkey, row.rows.map(uid => uid.uid).join(' '), row.emission, row.weight])]
-    : [['uid', 'role', 'coldkey', 'hotkey', 'emission_alpha', 'backend_weight'],
-        ...rows.map(row => [row.uid, getRole(row), row.coldkey, row.hotkey, row.emission_tao, weights[row.hotkey]])];
+    ? [['coldkey', 'uids', 'roles', 'chain_status', 'emission_alpha', 'estimated_tao', 'spot_tao_per_alpha', 'backend_weight'],
+        ...groupByColdkey(rows).map(row => [row.coldkey, row.rows.map(uid => uid.uid).join(' '),
+          [...new Set(row.rows.flatMap(getRoles))].join(' / '), [...new Set(row.rows.map(chainStatus))].join(' / '),
+          row.emission, taoValue(row.emission), spot, row.weight])]
+    : [['uid', 'role', 'chain_status', 'coldkey', 'hotkey', 'emission_alpha', 'estimated_tao', 'spot_tao_per_alpha', 'backend_weight'],
+        ...rows.map(row => [row.uid, getRoles(row).join(' / '), chainStatus(row), row.coldkey, row.hotkey,
+          row.emission_tao, taoValue(row.emission_tao), spot, weights[row.hotkey]])];
   const text = body.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const anchor = document.createElement('a');
@@ -500,7 +549,7 @@ async function refresh(force = false, full = true) {
   if (state.refreshing) return;
   state.refreshing = true;
   render();
-  const jobs = [load('metagraph', '/api/metagraph', force)];
+  const jobs = [load('metagraph', '/api/metagraph', force), load('economics', '/api/economics', force)];
   if (full) {
     lastFullRefresh = Date.now();
     jobs.push(
@@ -508,25 +557,51 @@ async function refresh(force = false, full = true) {
         if (state.page === 'tracks') refreshTrackDetail(force);
       }),
       load('weights', '/api/weights', force),
-      load('previewCommits', repoFeed(PROTOCOL_REPO, 'commits'), force),
-      load('previewPulls', repoFeed(PROTOCOL_REPO, 'pulls'), force),
-      load('repos', '/api/repos', false),
+      load('ownerCut', '/api/owner-cut', force),
       load('settlements', '/api/settlements', force).then(() => Promise.all(settleRows().map(pool => {
         const id = pool.competition_id;
         return load('settlement-' + id, query('/api/settlement', { id }), force);
       }))),
     );
-    if (state.page === 'github') jobs.push(refreshGit(force));
   }
   try { await Promise.all(jobs); }
   finally { state.refreshing = false; render(); }
 }
 
+let lastGithubRefresh = 0;
+let githubRefreshTimer;
+function refreshGithubActivity(force = false) {
+  lastGithubRefresh = Date.now();
+  clearTimeout(githubRefreshTimer);
+  githubRefreshTimer = setTimeout(pollGithub, GITHUB_REFRESH_MS);
+  const jobs = [
+    load('previewCommits', repoFeed(PROTOCOL_REPO, 'commits'), force),
+    load('previewPulls', repoFeed(PROTOCOL_REPO, 'pulls'), force),
+    load('repos', '/api/repos'),
+  ];
+  if (state.page === 'github') jobs.push(refreshGit(force));
+  return Promise.all(jobs);
+}
+
+function pollGithub() {
+  if (document.hidden) return;
+  const remaining = GITHUB_REFRESH_MS - (Date.now() - lastGithubRefresh);
+  if (remaining <= 0) {
+    refreshGithubActivity(true);
+  } else {
+    clearTimeout(githubRefreshTimer);
+    githubRefreshTimer = setTimeout(pollGithub, remaining);
+  }
+}
+
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 window.addEventListener('hashchange', setPage);
-$('refresh').addEventListener('click', () => refresh(true));
+$('refresh').addEventListener('click', () => {
+  refresh(true);
+  refreshGithubActivity(true);
+});
 $('csv').addEventListener('click', exportCsv);
-for (const id of ['uid-search', 'role', 'positive', 'watch-only']) {
+for (const id of ['uid-search', 'role', 'chain-status', 'positive', 'watch-only']) {
   $(id).addEventListener('input', () => { state.uidPage = 1; renderEmissions(); });
 }
 $('repo').addEventListener('change', event => {
@@ -586,10 +661,12 @@ document.addEventListener('click', async event => {
 
 setPage();
 refresh();
+refreshGithubActivity();
 function poll() {
   if (!document.hidden) refresh(true, Date.now() - lastFullRefresh >= 300000);
 }
 setInterval(poll, 60000);
 document.addEventListener('visibilitychange', () => {
   if (Date.now() - lastFullRefresh >= 300000) poll();
+  pollGithub();
 });

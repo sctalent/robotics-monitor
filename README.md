@@ -16,3 +16,5 @@ npm run build
 ```
 
 The build emits a dependency-free Sites Worker at `dist/server/index.js`. Its API reads OpenRoboto, Metagraphed, and GitHub. Emissions are subnet alpha from the last reported epoch. Backend weights are displayed separately. Payout wallets are identified from successful SN80 stake transfers tied to the public settlement plans. Current UIDs are joined by hotkey against the latest metagraph.
+
+The GitHub feed refreshes every 7 minutes 30 seconds while the tab is visible. The Emissions view filters by role and chain activity. The owner hotkey can have a validator permit, and its metagraph rewards are shown separately from the protocol owner allocation. Estimated TAO values use the latest reported SN80 pool spot price.
