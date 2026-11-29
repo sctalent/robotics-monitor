@@ -1,0 +1,595 @@
+const $ = id => document.getElementById(id);
+const icons = {
+  grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
+  chart: '<path d="M3 3v18h18M8 16v-4m5 4V8m5 8V5"/>',
+  git: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="7" r="2"/><path d="M6 7v10m12-8c0 5-4 6-12 6"/>',
+  commit: '<circle cx="12" cy="12" r="4"/><path d="M3 12h5m8 0h5"/>',
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  out: '<path d="M13 5h6v6m0-6-9 9m8-1v6H5V6h6"/>',
+  refresh: '<path d="M20 7v5h-5M4 17v-5h5m10-1a7 7 0 0 0-12-5m-2 7a7 7 0 0 0 12 5"/>',
+  task: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2h6v2M8 12l2 2 5-5m-6 8h6"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  cube: '<path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm0 9 8-4.5M12 12l-8-4.5m8 4.5v9"/>',
+  robot: '<rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4m-3 9h.01m6 0h.01M9 17h6M1 13v3m22-3v3"/>',
+  users: '<path d="M15 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2m19 0v-2a4 4 0 0 0-3-4"/><circle cx="9" cy="7" r="4"/><path d="M17 3a4 4 0 0 1 0 8"/>',
+  block: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 10h16M10 10v10"/>',
+  download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+  search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  star: '<path d="m12 3 2.7 5.7 6.3.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.6l6.3-.9L12 3Z"/>',
+};
+
+function icon(name) {
+  return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
+}
+
+function escape(value) {
+  return String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
+}
+
+function link(href, text, classes = '') {
+  let url;
+  try { url = new URL(href); } catch { return escape(text); }
+  if (url.protocol !== 'https:') return escape(text);
+  return '<a class="' + classes + '" href="' + escape(url.href) + '" target="_blank" rel="noopener">' + escape(text) + '</a>';
+}
+
+const number = new Intl.NumberFormat('en');
+const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 6, minimumFractionDigits: 2 });
+const percentFormat = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 3 });
+const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const amt = value => typeof value === 'number' && Number.isFinite(value) ? amountFormat.format(value) : '—';
+const pct = value => typeof value === 'number' && Number.isFinite(value) ? percentFormat.format(value) : '—';
+const toAlpha = value => value == null ? null : Number(value) / 1e9;
+const date = value => value && Number.isFinite(new Date(value).getTime()) ? dateFormat.format(new Date(value)) : '—';
+const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.slice(-6) : value;
+const empty = text => '<div class="empty">' + escape(text) + '</div>';
+const badge = value => '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(String(value).replaceAll('_',' ')) + '</span>';
+const PROTOCOL_REPO = 'openroboto-subnet';
+const OP = 'https://openroboto.ai/';
+const explorer = 'https://bittensor.ai/explorer/account/';
+const trackCatalog = [
+  { id: 'task', name: 'Task Authoring', icon: 'task', color: 'violet', url: OP + '#/tasks', description: 'Public robotics task pool and authoring seasons.' },
+  { id: 'data', name: 'Egocentric Data', icon: 'video', color: 'mint', url: 'https://shift.openroboto.ai/home', description: 'First-person robotics data collection through OpenRoboto Shift.' },
+  { id: 'sim', name: 'Simulation', icon: 'cube', color: 'blue', url: OP + '#/benchmark', description: 'Archived LIBERO and AXIS benchmarks for π0.5 and LingBot-VLA models.' },
+  { id: 'real', name: 'Real Robot', icon: 'robot', color: 'amber', url: OP + '#/real', description: 'xArm 6 evaluations for π0.5 and LingBot-VLA. Published seasonal payouts continue.' },
+];
+
+function getWatchlist() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('sn80-watchlist') || '[]');
+    return new Set(Array.isArray(saved) ? saved.filter(key => typeof key === 'string') : []);
+  } catch { return new Set(); }
+}
+
+const state = {
+  data: {}, errors: {}, requests: {}, page: 'overview', watch: getWatchlist(),
+  track: 'task', season: null, emission: 'uid', uidPage: 1,
+  git: { repo: PROTOCOL_REPO, branch: '', feed: 'commits', page: 1 },
+};
+
+function query(path, params) {
+  return path + '?' + new URLSearchParams(params);
+}
+
+function repoFeed(repo, feed, branch = '', page = 1) {
+  return query('/api/github', { repo, feed, branch, page });
+}
+
+async function load(key, path, force = false) {
+  if (state.requests[key]) return state.requests[key];
+  if (!force && state.data[key]) return state.data[key];
+  delete state.errors[key];
+  state.requests[key] = (async () => {
+    try {
+      const response = await fetch(path, { cache: 'no-cache', signal: AbortSignal.timeout(23000) });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error((data.error || 'Source unavailable.') + (data.retryAt ? ' Retry after ' + date(data.retryAt) + '.' : ''));
+      }
+      state.data[key] = data;
+      if (data.stale) state.errors[key] = data.warning || 'Source unavailable. Showing cached data.';
+      return data;
+    } catch (error) {
+      state.errors[key] = error.message || 'Source unavailable.';
+    } finally {
+      delete state.requests[key];
+      render();
+    }
+  })();
+  return state.requests[key];
+}
+
+function unavailable(key, phrase = 'Loading data…') {
+  return empty(state.errors[key] || phrase);
+}
+
+function note(key) {
+  if (!state.errors[key] || !state.data[key]) return '';
+  return '<div class="notice">' + escape(state.errors[key]) + ' Showing the last response.</div>';
+}
+
+function metagraph() { return state.data.metagraph?.data; }
+function neurons() { return metagraph()?.neurons || []; }
+function getRole(row) { return row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner'; }
+function byEmission(a, b) { return (b.emission_tao ?? -1) - (a.emission_tao ?? -1) || a.uid - b.uid; }
+function settleRows() { return state.data.settlements?.data || []; }
+function githubName(repo) { return 'https://github.com/openroboto-ai/' + encodeURIComponent(repo); }
+
+function switcher(items, active, dataKey) {
+  return items.map(([id, label]) => '<button type="button" data-' + dataKey + '="' + id + '" aria-pressed="' + (id === active) + '">' + escape(label) + '</button>').join('');
+}
+
+function setPage() {
+  const [requested, track] = location.hash.slice(1).split('/');
+  if (requested === 'main') return;
+  state.page = ['overview', 'tracks', 'emissions', 'github'].includes(requested) ? requested : 'overview';
+  if (state.page === 'tracks' && track && trackCatalog.some(item => item.id === track)) {
+    if (state.track !== track) state.season = null;
+    state.track = track;
+  }
+  for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== state.page;
+  for (const item of document.querySelectorAll('[data-page]')) {
+    if (item.dataset.page === state.page) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  }
+  $('breadcrumb').textContent = ({ overview: 'Overview', tracks: 'Tracks', emissions: 'Emissions', github: 'GitHub activity' })[state.page];
+  window.scrollTo(0, 0);
+  render();
+  if (state.page === 'tracks') refreshTrackDetail();
+  if (state.page === 'github') refreshGit();
+}
+
+function getTracks() {
+  const feed = state.data.tracks;
+  const map = new Map(trackCatalog.map(item => [item.id, { ...item, seasons: [] }]));
+  for (const season of feed?.data || []) {
+    if (!map.has(season.track)) {
+      map.set(season.track, { id: season.track, name: season.track, icon: 'layers', color: 'violet', url: OP, description: '', seasons: [] });
+    }
+    map.get(season.track).seasons.push(season);
+  }
+  return [...map.values()].map(track => {
+    track.seasons.sort((a, b) => b.seq - a.seq || b.id - a.id);
+    const active = track.seasons.find(item => ['active', 'live', 'open'].includes(item.status));
+    const latest = active || track.seasons[0];
+    const status = active?.status || (latest ? (track.id === 'real' && latest.status === 'archived' ? 'Paused' : latest.status) : feed ? 'Unavailable' : 'Loading');
+    return { ...track, active, latest, status };
+  });
+}
+
+function trackCard(track, selected = false) {
+  return '<a class="track-card" href="#tracks/' + encodeURIComponent(track.id) + '"' + (selected ? ' aria-current="true"' : '') + '>' +
+    '<div class="track-card-top"><span class="track-icon" data-color="' + track.color + '">' + icon(track.icon) + '</span>' + badge(track.status) + '</div>' +
+    '<span class="track-title">' + escape(track.name) + '</span><span class="track-sub"><span>' +
+    (track.seasons.length ? track.seasons.length + (track.seasons.length === 1 ? ' season' : ' seasons') : 'Public track') + '</span>' + icon('arrow') + '</span></a>';
+}
+
+function renderOverview() {
+  const graph = metagraph();
+  const rows = neurons();
+  const total = rows.filter(row => Number.isFinite(row.emission_tao)).reduce((sum, row) => sum + row.emission_tao, 0);
+  const cards = [
+    ['block', 'Chain block', graph?.block_number == null ? '—' : '#' + number.format(graph.block_number), graph ? 'Snapshot · ' + date(graph.captured_at) : 'Metagraph snapshot'],
+    ['users', 'Registered UIDs', graph?.neuron_count == null ? '—' : number.format(graph.neuron_count), graph ? rows.filter(row => row.validator_permit).length + ' with validator permits' : 'Finney mainnet'],
+    ['chart', 'UID emissions', graph ? amt(total) + ' α' : '—', 'Total last-epoch UID rewards'],
+    ['layers', 'Active tracks', state.data.tracks ? getTracks().filter(track => track.active).length : '—', state.data.tracks ? getTracks().length + ' track categories' : 'Public competitions'],
+  ];
+  $('metrics').innerHTML = cards.map(([symbol, label, value, sub]) => '<div class="metric"><span class="metric-label"><span class="metric-icon">' + icon(symbol) + '</span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('');
+  $('overview-tracks').innerHTML = getTracks().map(track => trackCard(track)).join('');
+  $('overview-emissions').innerHTML = !graph ? unavailable('metagraph', 'Loading on-chain emissions…') :
+    note('metagraph') + '<ul class="activity-list">' + [...rows].sort(byEmission).slice(0, 5).map(row =>
+      '<li><span class="emission-rank">#' + row.uid + '</span><div><strong>UID ' + row.uid + '</strong><small class="mono" title="' + escape(row.coldkey) + '">' + escape(short(row.coldkey)) +
+      ' · ' + getRole(row) + '</small></div><div class="activity-tail"><strong>' + amt(row.emission_tao) + ' α</strong></div></li>').join('') + '</ul>';
+  const commits = state.data.previewCommits?.data || [];
+  const pulls = state.data.previewPulls?.data || [];
+  const combined = [...commits, ...pulls].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5);
+  $('overview-github').innerHTML = combined.length ? note('previewCommits') + note('previewPulls') + activityList(combined) :
+    unavailable(state.errors.previewCommits ? 'previewCommits' : 'previewPulls', state.data.previewCommits && state.data.previewPulls ? 'No recent activity.' : 'Loading commits and pull requests…');
+}
+
+function currentTrack() {
+  const track = getTracks().find(item => item.id === state.track) || getTracks()[0];
+  const season = track.seasons.find(item => item.id === state.season) || track.latest;
+  return [track, season];
+}
+
+function refreshTrackDetail(force = false) {
+  const [track, season] = currentTrack();
+  if (season && ['sim','real','task'].includes(track.id)) {
+    load('season-' + season.id, query('/api/leaderboard', { id: season.id, track: track.id }), force);
+  }
+}
+
+function renderTracks() {
+  const tracks = getTracks();
+  const [track, season] = currentTrack();
+  $('track-grid').innerHTML = tracks.map(item => trackCard(item, item.id === track.id)).join('');
+  const key = 'season-' + season?.id;
+  const info = state.data[key];
+  let body = empty('No published season is listed for this track.');
+  if (track.id === 'data') {
+    body = '<p class="empty">Season metadata is available here. OpenRoboto Shift provides contributor records and earnings after sign-in.</p>';
+  } else if (season) {
+    body = info ? note(key) + trackTable(track.id, info) : unavailable(key, 'Loading season records…');
+  }
+  if (!state.data.tracks) body = unavailable('tracks', 'Loading competition seasons…');
+  const options = track.seasons.map(row => '<option value="' + row.id + '"' + (row.id === season?.id ? ' selected' : '') + '>' + escape(row.label) + '</option>').join('');
+  $('track-detail').innerHTML = '<div class="panel-heading"><div><h2>' + escape(track.name) + '</h2><p>' + escape(track.description) +
+    '</p></div>' + link(track.url, 'Official track ↗', 'button') + '</div>' + note('tracks') +
+    (season ? '<div class="table-controls"><label class="select"><span class="control-label">Season</span><select id="season-select">' + options +
+      '</select></label><span>' + badge(season.status) + '</span></div>' : '') +
+    (season ? '<div class="table-note">Competition #' + season.id + (season.base_model_family ? ' · ' + escape(season.base_model_family) : '') +
+      (season.submit_opens_at ? ' · Opened ' + date(season.submit_opens_at) : '') +
+      (season.submit_closes_at ? ' · Closed ' + date(season.submit_closes_at) : '') + '</div>' : '') + body;
+}
+
+function table(headers, rows) {
+  return '<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable results"><table><thead><tr>' +
+    headers.map(item => '<th scope="col"' + (Array.isArray(item) ? ' class="numeric"' : '') + '>' + escape(Array.isArray(item) ? item[0] : item) + '</th>').join('') +
+    '</tr></thead><tbody>' + rows.map(cells => '<tr>' + cells.map(item => '<td' + (Array.isArray(item) ? ' class="numeric"' : '') + '>' + (Array.isArray(item) ? item[0] : item) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+}
+
+function keyCell(value) {
+  if (!value) return '—';
+  return '<span class="key mono" title="' + escape(value) + '">' + link(explorer + encodeURIComponent(value), short(value)) +
+    '<button type="button" class="icon-button" data-copy="' + escape(value) + '" aria-label="Copy address ' + escape(value) + '">' + icon('copy') + '</button></span>';
+}
+
+function trackTable(track, info) {
+  if (track === 'task') {
+    const records = Array.isArray(info.data) ? info.data : info.data?.tasks || [];
+    if (!records.length) return empty('No public tasks in this season.');
+    return '<div class="table-note">' + records.length + ' shown' + (info.meta?.page?.total ? ' · ' + number.format(info.meta.page.total) + ' published' : '') + '</div>' +
+      table(['Task', 'Status', ['Score'], 'Updated'], records.map(record => [
+        escape(record.summary?.title || record.task_id), badge(record.status), [amt(record.score)], date(record.updated_at),
+      ]));
+  }
+  const records = info.data?.rows || [];
+  if (!records.length) return empty('No published scores in this season.');
+  return table(['Rank', 'Submission UID', 'Hotkey', track === 'sim' ? 'Model' : 'Qualification', ['Score']], records.map(row => [
+    row.rank ?? '—', row.uid ?? row.miner_uid ?? '—', keyCell(row.hotkey || row.miner?.hotkey),
+    track === 'sim' ? escape(row.model?.name || '—') : row.qualified ? badge('Qualified') : '—',
+    [track === 'sim' ? pct(row.score?.mean) : row.total_score == null ? '—' : row.total_score + ' / ' + row.planned],
+  ]));
+}
+
+const emissionTabs = [['uid', 'By UID'], ['coldkey', 'By coldkey'], ['distributors', 'Distributors & payouts']];
+
+function filteredEmissions() {
+  const search = $('uid-search').value.trim().toLowerCase();
+  const role = $('role').value;
+  const positive = $('positive').checked;
+  const watched = $('watch-only').checked;
+  return neurons().filter(row => {
+    const matches = !search || (/^#?\d+$/.test(search)
+      ? row.uid === Number(search.replace(/^#/, ''))
+      : [row.hotkey, row.coldkey].some(key => key?.toLowerCase().includes(search)));
+    return matches && (!role || getRole(row) === role) && (!positive || row.emission_tao > 0) &&
+      (!watched || state.watch.has(row.hotkey) || state.watch.has(row.coldkey));
+  }).sort(byEmission);
+}
+
+function groupByColdkey(records) {
+  const groups = new Map();
+  for (const row of records) {
+    const key = row.coldkey || 'unknown-' + row.uid;
+    if (!groups.has(key)) groups.set(key, { coldkey: row.coldkey, rows: [], emission: null, weight: null });
+    const group = groups.get(key);
+    group.rows.push(row);
+    if (Number.isFinite(row.emission_tao)) group.emission = (group.emission || 0) + row.emission_tao;
+    const weight = state.data.weights?.data?.[row.hotkey];
+    if (Number.isFinite(weight)) group.weight = (group.weight || 0) + weight;
+  }
+  return [...groups.values()].sort((a, b) => (b.emission ?? -1) - (a.emission ?? -1));
+}
+
+function watchStar(key) {
+  if (!key) return '';
+  const watched = state.watch.has(key);
+  return '<button class="icon-button star" type="button" data-watch="' + escape(key) + '" aria-pressed="' + watched +
+    '" aria-label="' + (watched ? 'Unwatch ' : 'Watch ') + escape(key) + '">' + icon('star') + '</button>';
+}
+
+function pager(key, text, hasPrevious, hasNext) {
+  return '<div class="pager"><span>' + escape(text) + '</span><div><button class="button" type="button" data-' + key + '="-1"' +
+    (hasPrevious ? '' : ' disabled') + '>Previous</button><button class="button" type="button" data-' + key + '="1"' +
+    (hasNext ? '' : ' disabled') + '>Next</button></div></div>';
+}
+
+function renderEmissions() {
+  $('emission-tabs').innerHTML = switcher(emissionTabs, state.emission, 'emission');
+  const distributors = state.emission === 'distributors';
+  $('emission-controls').hidden = distributors;
+  $('csv').hidden = distributors;
+  $('emission-title').textContent = distributors ? 'Distributor wallets and payouts' : state.emission === 'uid' ? 'On-chain distribution' : 'Coldkey distribution';
+  $('emission-description').textContent = distributors ? 'Transfer sources verified from published settlement transactions.' : 'Last-epoch rewards in SN80 alpha. Watch any UID hotkey or coldkey.';
+  if (distributors) {
+    $('emission-results').innerHTML = renderDistributors();
+    return;
+  }
+  const graph = metagraph();
+  if (!graph) {
+    $('csv').disabled = true;
+    $('emission-results').innerHTML = unavailable('metagraph', 'Loading metagraph…');
+    return;
+  }
+  const filtered = filteredEmissions();
+  const grouped = state.emission === 'coldkey';
+  const rows = grouped ? groupByColdkey(filtered) : filtered;
+  const size = 20;
+  state.uidPage = Math.max(1, Math.min(state.uidPage, Math.ceil(rows.length / size)));
+  const start = (state.uidPage - 1) * size;
+  const visible = rows.slice(start, start + size);
+  $('csv').disabled = !rows.length;
+  const weights = state.data.weights?.data || {};
+  const footnote = '<div class="table-note">Block #' + number.format(graph.block_number) + ' · ' + escape(date(graph.captured_at)) +
+    ' · OpenRoboto weights are validator recommendations. ' + (state.data.weights ? 'Weight feed checked ' + escape(date(state.data.weights.checkedAt)) + '.' : 'Weight feed pending.') + '</div>';
+  const output = grouped
+    ? table(['Coldkey', 'UIDs', ['Emission (α)'], ['Backend weight'], 'Watch'], visible.map(row => [
+        keyCell(row.coldkey), '<span class="mono">' + row.rows.map(item => '#' + item.uid).join(', ') + '</span>',
+        [amt(row.emission)], [pct(row.weight)], watchStar(row.coldkey),
+      ]))
+    : table(['UID', 'Role', 'Coldkey', 'Hotkey', ['Emission (α)'], ['Backend weight'], 'Watch'], visible.map(row => [
+        '<strong>#' + row.uid + '</strong>', badge(getRole(row)), keyCell(row.coldkey), keyCell(row.hotkey),
+        [amt(row.emission_tao)], [pct(weights[row.hotkey])], watchStar(row.hotkey),
+      ]));
+  $('emission-results').innerHTML = note('metagraph') + note('weights') + footnote +
+    (rows.length ? output + pager('uid-page', (start + 1) + '–' + (start + visible.length) + ' of ' + rows.length, start > 0, start + size < rows.length) : empty('No matching entries.'));
+}
+
+function currentByHotkey(key) {
+  return neurons().find(row => row.hotkey === key);
+}
+
+// Finney block 9,019,052. Keys[80], Owner[hotkey], and Emission[80] were verified against archival chain state.
+const historicalPools = [
+  { uid: 2, hotkey: '5HVjAxFQ36vsNPcAWP5LBefutCtw8ishCCQj6VRfsDvERAZo', coldkey: '5Hh1qJqr17KThtRw7iBD4LMRuoaXFVE5VppbrEPoZMHYewdz', track: 'Real Robot · π0.5', emission: 62.730350233 },
+  { uid: 21, hotkey: '5FnDM5Hk5v1J9BW6f7xTNmTCjXmq2V78vfyGkncVB3o9SGBT', coldkey: '5HVjAxFQ36vsNPcAWP5LBefutCtw8ishCCQj6VRfsDvERAZo', track: 'Real Robot · LingBot-VLA', emission: 62.730350233 },
+];
+
+function renderHistoricalPools() {
+  return '<h3 class="split-heading">Historical distributor UIDs</h3><div class="table-note">Finney block #9,019,052 · ' +
+    link('https://api.metagraph.sh/api/v1/blocks/9019052', 'Chain block ↗') + '</div>' +
+    table(['Historical UID', 'Prize pool', 'Coldkey', 'Hotkey', ['Epoch emission (α)'], 'Current UID'], historicalPools.map(pool => {
+      const current = currentByHotkey(pool.hotkey);
+      return [
+        '<strong>#' + pool.uid + '</strong>', escape(pool.track), keyCell(pool.coldkey), keyCell(pool.hotkey),
+        [amt(pool.emission)], current ? '#' + current.uid : metagraph() ? 'Unregistered' : '—',
+      ];
+    }));
+}
+
+function renderDistributors() {
+  if (!state.data.settlements) return unavailable('settlements', 'Loading published settlements…');
+  const pools = settleRows();
+  if (!pools.length) return note('settlements') + empty('OpenRoboto lists no public settlement plans.');
+  const groups = new Map();
+  for (const pool of pools) {
+    for (const transfer of state.data['settlement-' + pool.competition_id]?.transfers || []) {
+      const key = transfer.coldkey + ':' + transfer.hotkey;
+      if (!groups.has(key)) groups.set(key, { ...transfer, pools: new Set() });
+      const group = groups.get(key);
+      group.pools.add(pool.competition_id);
+      if (new Date(transfer.observedAt) > new Date(group.observedAt)) Object.assign(group, transfer);
+    }
+  }
+  const chainTable = groups.size
+    ? table(['Current UID', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], 'Latest verified transfer'], Array.from(groups.values(), group => {
+        const row = currentByHotkey(group.hotkey);
+        return [
+          row ? '<strong>#' + row.uid + '</strong>' : metagraph() ? 'Unregistered' : '—',
+          keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)],
+          link('https://api.metagraph.sh/api/v1/extrinsics/' + group.hash, amt(group.amount) + ' α ↗', 'detail-link') +
+          '<small class="detail-label">' + date(group.observedAt) + ' · Seasons ' + [...group.pools].join(', ') + '</small>',
+        ];
+      }))
+    : empty(pools.some(pool => state.requests['settlement-' + pool.competition_id]) ?
+        'Checking settlement transfers against chain records…' : 'No sending wallets could be verified from the published transactions.');
+  return note('settlements') + note('metagraph') + chainTable + renderHistoricalPools() + pools.map(pool => {
+    const key = 'settlement-' + pool.competition_id;
+    const details = state.data[key];
+    const plans = details?.data?.plans || [];
+    const size = plans.length;
+    const results = size ? table(['Recipient UID', 'Recipient coldkey', 'Plan', 'Status', ['Paid (α)'], ['Remaining (α)']], plans.map(plan => {
+      const uid = currentByHotkey(plan.recipient_hotkey)?.uid;
+      const planType = ({ champion_120d: 'Champion · 120 days', qualified_30d: 'Qualified · 30 days' })[plan.kind] || plan.kind;
+      return [
+        uid == null ? '—' : '#' + uid, keyCell(plan.recipient_coldkey), escape(planType), badge(plan.status),
+        [amt(toAlpha(plan.paid_rao))], [amt(toAlpha(plan.remaining_rao))],
+      ];
+    })) : unavailable(key, details ? 'No payout plans are listed for this season.' : 'Loading payout plans…');
+    return '<h3 class="split-heading">' + escape(pool.season_label) + ' ' + badge(pool.status) + '</h3><div class="table-note">Published pool ' + amt(toAlpha(pool.pool_total_rao)) +
+      ' α · ' + link('https://api.openroboto.ai/api/v1/settlements/' + pool.competition_id, 'OpenRoboto settlement ↗') + '</div>' + note(key) + results;
+  }).join('');
+}
+
+function exportCsv() {
+  const grouped = state.emission === 'coldkey';
+  const rows = filteredEmissions();
+  const weights = state.data.weights?.data || {};
+  const body = grouped
+    ? [['coldkey', 'uids', 'emission_alpha', 'backend_weight'],
+        ...groupByColdkey(rows).map(row => [row.coldkey, row.rows.map(uid => uid.uid).join(' '), row.emission, row.weight])]
+    : [['uid', 'role', 'coldkey', 'hotkey', 'emission_alpha', 'backend_weight'],
+        ...rows.map(row => [row.uid, getRole(row), row.coldkey, row.hotkey, row.emission_tao, weights[row.hotkey]])];
+  const text = body.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'sn80-' + state.emission + '-block-' + metagraph().block_number + '.csv';
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function activityList(rows) {
+  return '<ul class="activity-list">' + rows.map(row => {
+    const pull = row.number != null;
+    const summary = pull ? '#' + row.number + (row.branch ? ' · ' + row.branch : '') : row.sha?.slice(0, 8);
+    return '<li><span class="row-icon" data-color="' + (pull ? 'mint' : 'violet') + '">' + icon(pull ? 'git' : 'commit') + '</span><div>' +
+      link(row.url, row.title) + '<small>' + escape([summary, row.author].filter(Boolean).join(' · ')) + '</small></div><div class="activity-tail">' +
+      (pull ? badge(row.state) : '') + '<small>' + date(row.date) + '</small></div></li>';
+  }).join('') + '</ul>';
+}
+
+function gitKey() {
+  const { repo, feed, branch, page } = state.git;
+  if (repo === PROTOCOL_REPO && !branch && page === 1) return feed === 'commits' ? 'previewCommits' : 'previewPulls';
+  return ['github', repo, feed, feed === 'commits' ? branch : '', page].join(':');
+}
+
+function refreshGit(force = false, includeBranches = false) {
+  const { repo, feed, branch, page } = state.git;
+  const jobs = [load(gitKey(), repoFeed(repo, feed, feed === 'commits' ? branch : '', page), force)];
+  if (feed === 'commits') jobs.push(load('branches-' + repo, repoFeed(repo, 'branches'), includeBranches));
+  return Promise.all(jobs);
+}
+
+function renderGitHub() {
+  const { repo, feed, branch, page } = state.git;
+  const repos = state.data.repos?.data || [];
+  const repoNames = [...new Set([PROTOCOL_REPO, ...repos.map(row => row.name), repo])];
+  $('repo').innerHTML = repoNames.map(name => '<option' + (name === repo ? ' selected' : '') + '>' + escape(name) + '</option>').join('');
+  const repository = repos.find(row => row.name === repo);
+  const branchInfo = state.data['branches-' + repo];
+  const defaultBranch = repository?.default_branch;
+  const branches = (branchInfo?.data || []).filter(item => item !== defaultBranch);
+  $('branch-label').hidden = feed !== 'commits';
+  $('branch').innerHTML = '<option value="">Default' + (defaultBranch ? ' · ' + escape(defaultBranch) : '') + '</option>' +
+    branches.map(name => '<option' + (name === branch ? ' selected' : '') + '>' + escape(name) + '</option>').join('');
+  $('git-tabs').innerHTML = switcher([['commits', 'Commits'], ['pulls', 'Pull requests']], feed, 'feed');
+  $('repo-link').href = githubName(repo);
+  const key = gitKey();
+  const result = state.data[key];
+  $('git-meta').textContent = 'openroboto-ai / ' + repo + (result?.checkedAt ? ' · Checked ' + date(result.checkedAt) : '');
+  const branchWarning = feed === 'commits' && state.errors['branches-' + repo]
+    ? '<div class="notice">' + escape(state.errors['branches-' + repo]) + ' Default-branch history is shown where available.</div>' : '';
+  const moreBranches = branchInfo?.hasMore && feed === 'commits' ? '<div class="table-note">' +
+    link(githubName(repo) + '/branches', 'More branches on GitHub ↗') + '</div>' : '';
+  $('git-results').innerHTML = branchWarning + moreBranches + note('repos') + (result
+    ? note(key) + (result.data.length ? activityList(result.data) : empty('No ' + (feed === 'pulls' ? 'pull requests' : 'commits') + ' on this page.')) +
+      pager('git-page', 'Page ' + page, page > 1, result.hasMore)
+    : unavailable(key, 'Loading GitHub activity…'));
+}
+
+function render() {
+  const status = $('source-status');
+  const keys = ['metagraph', 'tracks', 'previewCommits', 'previewPulls'];
+  const failed = keys.some(key => state.errors[key]);
+  const loaded = keys.every(key => state.data[key]);
+  status.className = 'source-status' + (failed ? ' partial' : loaded ? ' live' : '');
+  status.innerHTML = '<i></i>' + (failed ? 'Source delayed' : loaded ? 'Sources connected' : 'Connecting');
+  $('refresh').disabled = Boolean(state.refreshing);
+  if (state.page === 'overview') renderOverview();
+  if (state.page === 'tracks') renderTracks();
+  if (state.page === 'emissions') renderEmissions();
+  if (state.page === 'github') renderGitHub();
+}
+
+let toastTimer;
+function announce(message) {
+  clearTimeout(toastTimer);
+  $('toast').hidden = false;
+  $('toast').textContent = message;
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
+}
+
+let lastFullRefresh = 0;
+async function refresh(force = false, full = true) {
+  if (state.refreshing) return;
+  state.refreshing = true;
+  render();
+  const jobs = [load('metagraph', '/api/metagraph', force)];
+  if (full) {
+    lastFullRefresh = Date.now();
+    jobs.push(
+      load('tracks', '/api/tracks', force).then(() => {
+        if (state.page === 'tracks') refreshTrackDetail(force);
+      }),
+      load('weights', '/api/weights', force),
+      load('previewCommits', repoFeed(PROTOCOL_REPO, 'commits'), force),
+      load('previewPulls', repoFeed(PROTOCOL_REPO, 'pulls'), force),
+      load('repos', '/api/repos', false),
+      load('settlements', '/api/settlements', force).then(() => Promise.all(settleRows().map(pool => {
+        const id = pool.competition_id;
+        return load('settlement-' + id, query('/api/settlement', { id }), force);
+      }))),
+    );
+    if (state.page === 'github') jobs.push(refreshGit(force));
+  }
+  try { await Promise.all(jobs); }
+  finally { state.refreshing = false; render(); }
+}
+
+for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+window.addEventListener('hashchange', setPage);
+$('refresh').addEventListener('click', () => refresh(true));
+$('csv').addEventListener('click', exportCsv);
+for (const id of ['uid-search', 'role', 'positive', 'watch-only']) {
+  $(id).addEventListener('input', () => { state.uidPage = 1; renderEmissions(); });
+}
+$('repo').addEventListener('change', event => {
+  Object.assign(state.git, { repo: event.target.value, branch: '', page: 1 });
+  renderGitHub();
+  refreshGit();
+});
+$('branch').addEventListener('change', event => {
+  Object.assign(state.git, { branch: event.target.value, page: 1 });
+  renderGitHub();
+  refreshGit();
+});
+$('track-detail').addEventListener('change', event => {
+  if (event.target.id !== 'season-select') return;
+  state.season = Number(event.target.value);
+  renderTracks();
+  refreshTrackDetail();
+});
+document.addEventListener('click', async event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const { emission, uidPage, copy, watch, feed, gitPage } = button.dataset;
+  if (emission) {
+    Object.assign(state, { emission, uidPage: 1 });
+    renderEmissions();
+    document.querySelector('[data-emission="' + emission + '"]').focus();
+  }
+  if (uidPage) {
+    state.uidPage += Number(uidPage);
+    renderEmissions();
+    (document.querySelector('[data-uid-page="' + uidPage + '"]:enabled') || document.querySelector('.table-wrap'))?.focus();
+  }
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy); announce('Address copied'); }
+    catch { announce('Copy unavailable. Address is in the link.'); }
+  }
+  if (watch) {
+    if (state.watch.has(watch)) state.watch.delete(watch);
+    else state.watch.add(watch);
+    try { localStorage.setItem('sn80-watchlist', JSON.stringify([...state.watch])); } catch { /* In-memory watchlist remains available. */ }
+    renderEmissions();
+    document.querySelector('[data-watch="' + CSS.escape(watch) + '"]')?.focus();
+    announce(state.watch.has(watch) ? 'Added to watchlist' : 'Removed from watchlist');
+  }
+  if (feed) {
+    Object.assign(state.git, { feed, page: 1 });
+    renderGitHub();
+    document.querySelector('[data-feed="' + feed + '"]').focus();
+    refreshGit();
+  }
+  if (gitPage) {
+    state.git.page += Number(gitPage);
+    renderGitHub();
+    refreshGit();
+  }
+});
+
+setPage();
+refresh();
+function poll() {
+  if (!document.hidden) refresh(true, Date.now() - lastFullRefresh >= 300000);
+}
+setInterval(poll, 60000);
+document.addEventListener('visibilitychange', () => {
+  if (Date.now() - lastFullRefresh >= 300000) poll();
+});

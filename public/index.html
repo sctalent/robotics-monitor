@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Monitor Subnet 80 competition tracks, on-chain emissions, and OpenRoboto GitHub activity.">
+  <meta name="theme-color" content="#f7f8fc">
+  <title>OpenRoboto Monitor · Subnet 80</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar">
+    <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">O</span><span><strong>OpenRoboto</strong><small>Subnet monitor</small></span></a>
+    <nav aria-label="Dashboard">
+      <p class="nav-label">WORKSPACE</p>
+      <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
+      <a href="#tracks" data-page="tracks"><span data-icon="layers"></span>Tracks</a>
+      <a href="#emissions" data-page="emissions"><span data-icon="chart"></span>Emissions</a>
+      <a href="#github" data-page="github"><span data-icon="git"></span>GitHub activity</a>
+    </nav>
+    <div class="sidebar-footer">
+      <p class="nav-label">NETWORK</p>
+      <div class="network"><i></i><span><strong>Finney mainnet</strong><small>Bittensor · Netuid 80</small></span></div>
+      <a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto site <span data-icon="out"></span></a>
+    </div>
+  </aside>
+  <main id="main">
+    <header class="topbar">
+      <div class="breadcrumb"><span>Monitor</span><span aria-hidden="true">/</span><strong id="breadcrumb">Overview</strong></div>
+      <div class="top-actions"><span class="source-status" id="source-status" role="status"><i></i>Connecting</span><button class="button" type="button" id="refresh"><span data-icon="refresh"></span>Refresh</button></div>
+    </header>
+
+    <section id="overview" class="view">
+      <div class="hero">
+        <div class="hero-copy">
+          <span class="hero-label"><span></span> BITTENSOR · SUBNET 80</span>
+          <h1>OpenRoboto <em>Monitor</em></h1>
+          <p>Follow competition tracks, on-chain emissions, and changes across the OpenRoboto GitHub repositories.</p>
+        </div>
+        <div class="hero-graphic" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="orbit orbit-three"></span><i class="point point-one"></i><i class="point point-two"></i><i class="point point-three"></i><div class="hero-badge"><small>NETUID</small><strong>80</strong></div></div>
+      </div>
+      <div class="metrics" id="metrics" aria-label="Subnet summary"></div>
+      <section class="section-block">
+        <div class="section-heading">
+          <div><h2>Competition tracks</h2><p>Live programs and archived seasons</p></div>
+          <a class="button" href="#tracks">All tracks <span data-icon="arrow"></span></a>
+        </div>
+        <div class="track-grid" id="overview-tracks"></div>
+      </section>
+      <div class="overview-panels">
+        <section class="panel compact">
+          <div class="panel-heading"><div><h2>Top emissions</h2><p>Highest on-chain rewards by UID</p></div><a class="icon-button" href="#emissions" aria-label="View all emissions" data-icon="arrow"></a></div>
+          <div id="overview-emissions"></div>
+        </section>
+        <section class="panel compact">
+          <div class="panel-heading"><div><h2>Recent GitHub activity</h2><p>Changes in the protocol repository</p></div><a class="icon-button" href="#github" aria-label="View GitHub activity" data-icon="arrow"></a></div>
+          <div id="overview-github"></div>
+        </section>
+      </div>
+    </section>
+
+    <section id="tracks" class="view" hidden>
+      <div class="view-heading"><h1>Competition tracks</h1><p>Season status, scoreboards, and public task or data records.</p></div>
+      <div class="track-grid" id="track-grid"></div>
+      <section class="panel section-block" id="track-detail"></section>
+    </section>
+
+    <section id="emissions" class="view" hidden>
+      <div class="view-heading"><h1>Emissions</h1><p>Track on-chain rewards, distributor wallets, and published payouts for SN80.</p></div>
+      <div class="switcher" id="emission-tabs" aria-label="Emission view"></div>
+      <div class="panel" id="emission-panel">
+        <div class="panel-heading"><div><h2 id="emission-title">On-chain distribution</h2><p id="emission-description">Last-epoch rewards in SN80 alpha.</p></div><button class="button" id="csv"><span data-icon="download"></span>Export CSV</button></div>
+        <div class="table-controls" id="emission-controls">
+          <label class="search"><span data-icon="search"></span><input type="search" id="uid-search" placeholder="Search UID, coldkey, or hotkey" aria-label="Search UID, coldkey, or hotkey"></label>
+          <label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Burn</option></select></label>
+          <label class="check"><input type="checkbox" id="positive"> Emission only</label>
+          <label class="check"><input type="checkbox" id="watch-only"> Watched only</label>
+        </div>
+        <div id="emission-results"></div>
+      </div>
+    </section>
+
+    <section id="github" class="view" hidden>
+      <div class="view-heading"><h1>GitHub activity</h1><p>Follow commits by branch and pull requests as their status changes.</p></div>
+      <section class="panel" aria-labelledby="repo-title">
+        <div class="panel-heading"><div><h2 id="repo-title">Repository activity</h2><p id="git-meta">Public OpenRoboto repositories</p></div><a class="button" id="repo-link" href="https://github.com/openroboto-ai/openroboto-subnet" target="_blank" rel="noopener">Open on GitHub <span data-icon="out"></span></a></div>
+        <div class="table-controls">
+          <label class="select"><span class="control-label">Repository</span><select id="repo"></select></label>
+          <label class="select" id="branch-label"><span class="control-label">Branch</span><select id="branch"></select></label>
+          <div class="switcher" id="git-tabs" aria-label="Activity type"></div>
+        </div>
+        <div id="git-results"></div>
+      </section>
+    </section>
+
+    <footer class="footer"><span>Sources</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://openroboto.ai/#/docs" target="_blank" rel="noopener">OpenRoboto</a><a href="https://github.com/openroboto-ai" target="_blank" rel="noopener">GitHub</a></footer>
+  </main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

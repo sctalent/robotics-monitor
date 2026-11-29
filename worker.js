@@ -1,0 +1,189 @@
+const OPENROBOTO = 'https://api.openroboto.ai';
+const CHAIN = 'https://api.metagraph.sh/api/v1';
+const METAGRAPH = CHAIN + '/subnets/80/metagraph';
+const GITHUB = 'https://api.github.com';
+const ORG = 'openroboto-ai';
+const memory = new Map();
+
+class SourceError extends Error {
+  constructor(service, response) {
+    const reset = Number(response.headers.get('x-ratelimit-reset'));
+    const limited = response.status === 429 || response.headers.get('x-ratelimit-remaining') === '0';
+    super(limited ? service + ' rate limit reached.' : service + ' returned HTTP ' + response.status + '.');
+    this.retryAt = limited && reset ? reset * 1000 : null;
+    this.status = limited ? 429 : 502;
+  }
+}
+
+async function upstream(url, service, headers = {}) {
+  const response = await fetch(url, {
+    headers: { Accept: 'application/json', 'User-Agent': 'OpenRoboto-Monitor/1.0', ...headers },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw new SourceError(service, response);
+  return {
+    data: await response.json(),
+    hasMore: /rel="next"/.test(response.headers.get('link') || ''),
+  };
+}
+
+function openRoboto(path, headers) {
+  return upstream(OPENROBOTO + path, 'OpenRoboto', headers);
+}
+
+function github(path) {
+  return upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
+}
+
+async function readTracks() {
+  const [competitions, ego] = await Promise.all([
+    openRoboto('/api/v1/competitions?include_archived=true&include_task=true'),
+    openRoboto('/api/v1/competitions/5').catch(() => null),
+  ]);
+  const rows = competitions.data.data;
+  const list = ego?.data.data && !rows.some(row => row.id === ego.data.data.id) ? [...rows, ego.data.data] : rows;
+  return {
+    data: list.map(({ id, track, seq, label, adapter, status, base_model_family, submit_opens_at, submit_closes_at, champion, submission_count }) => ({
+      id, track, seq, label, adapter, status, base_model_family, submit_opens_at, submit_closes_at, champion, submission_count,
+    })),
+    egoAvailable: Boolean(ego),
+  };
+}
+
+async function readWeights() {
+  const config = await openRoboto('/control.json');
+  const key = config.data.public_key;
+  if (typeof key !== 'string' || !key) throw new Error('OpenRoboto read-only weights are unavailable.');
+  const weights = await openRoboto('/api/v1/weights', { 'X-API-Key': key });
+  return { data: weights.data.data.weights, generatedAt: weights.data.meta?.generated_at };
+}
+
+async function readLeaderboard(id, track) {
+  const paths = {
+    sim: '/api/v1/leaderboard?competition=' + id,
+    real: '/api/v1/real/leaderboard?competition=' + id,
+    task: '/api/v1/tasks?competition_id=' + id + '&limit=15',
+  };
+  if (!(track in paths)) return null;
+  const result = await openRoboto(paths[track]);
+  return { data: result.data.data, meta: result.data.meta };
+}
+
+async function readSettlement(id) {
+  const { data } = (await openRoboto('/api/v1/settlements/' + id)).data;
+  const plans = (data.plans || []).filter(plan => /^0x[0-9a-f]{64}$/i.test(plan.last_tx_hash || ''));
+  const transfers = await Promise.allSettled(plans.map(async plan => {
+    const response = await upstream(CHAIN + '/extrinsics/' + plan.last_tx_hash, 'Metagraphed');
+    const tx = response.data.data.extrinsic;
+    if (!tx?.success || tx.call_function !== 'transfer_stake') return null;
+    const args = Object.fromEntries(tx.call_args.map(arg => [arg.name, arg.value]));
+    if (Number(args.origin_netuid) !== 80 || Number(args.destination_netuid) !== 80 ||
+        args.destination_coldkey !== plan.recipient_coldkey || !args.hotkey || !tx.signer) return null;
+    return {
+      hotkey: args.hotkey, coldkey: tx.signer, hash: plan.last_tx_hash,
+      observedAt: tx.observed_at, amount: Number(args.alpha_amount) / 1e9,
+    };
+  }));
+  return { data, transfers: transfers.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []) };
+}
+
+async function readRepos() {
+  const result = await github('/orgs/' + ORG + '/repos?type=public&per_page=100');
+  return { data: result.data.map(({ name, default_branch, archived }) => ({ name, default_branch, archived })) };
+}
+
+async function readGitHub(repo, feed, branch, page) {
+  const base = '/repos/' + ORG + '/' + encodeURIComponent(repo);
+  const options = new URLSearchParams({ per_page: feed === 'branches' ? '100' : '20', page: String(page) });
+  if (feed === 'commits' && branch) options.set('sha', branch);
+  if (feed === 'pulls') {
+    options.set('state', 'all');
+    options.set('sort', 'updated');
+    options.set('direction', 'desc');
+  }
+  const result = await github(base + '/' + feed + '?' + options);
+  const data = result.data.map(row => {
+    if (feed === 'branches') return row.name;
+    if (feed === 'pulls') {
+      return {
+        number: row.number, title: row.title, url: row.html_url, author: row.user?.login,
+        state: row.merged_at ? 'merged' : row.draft ? 'draft' : row.state,
+        date: row.updated_at, branch: row.head?.ref,
+      };
+    }
+    return {
+      sha: row.sha, title: row.commit.message.split('\n')[0], url: row.html_url,
+      author: row.author?.login || row.commit.author?.name, date: row.commit.committer?.date,
+    };
+  });
+  return { data, hasMore: result.hasMore };
+}
+
+function apiRoute(url) {
+  const params = url.searchParams;
+  const integer = /^[1-9]\d{0,6}$/;
+  const id = params.get('id') || '';
+  if (url.pathname === '/api/metagraph') return [60, async () => (await upstream(METAGRAPH, 'Metagraphed')).data];
+  if (url.pathname === '/api/tracks') return [300, readTracks];
+  if (url.pathname === '/api/weights') return [300, readWeights];
+  if (url.pathname === '/api/settlements') return [300, async () => (await openRoboto('/api/v1/settlements?limit=100')).data];
+  if (url.pathname === '/api/settlement' && integer.test(id)) {
+    return [300, () => readSettlement(id)];
+  }
+  const track = params.get('track');
+  if (url.pathname === '/api/leaderboard' && integer.test(id) && ['sim', 'real', 'task'].includes(track)) {
+    return [300, () => readLeaderboard(id, track)];
+  }
+  if (url.pathname === '/api/repos') return [1800, readRepos];
+  const repo = params.get('repo') || '';
+  const branch = params.get('branch') || '';
+  const page = params.get('page') || '1';
+  const feed = params.get('feed');
+  if (url.pathname === '/api/github' && /^[a-zA-Z0-9_.-]{1,100}$/.test(repo) && !/^\.{1,2}$/.test(repo) &&
+      branch.length <= 250 && integer.test(page) && ['branches', 'pulls', 'commits'].includes(feed)) {
+    return [300, () => readGitHub(repo, feed, branch, Number(page))];
+  }
+  return null;
+}
+
+async function cachedResponse(request, ttl, loader) {
+  const key = request.url;
+  const now = Date.now();
+  const local = memory.get(key);
+  if (local && local.expires > now) return Response.json(local.body);
+  const edge = globalThis.caches?.default;
+  try {
+    const cached = await edge?.match(key).catch(() => null);
+    if (cached) return cached;
+    const data = await loader();
+    const body = { ...data, checkedAt: new Date().toISOString() };
+    if (memory.size >= 160) memory.delete(memory.keys().next().value);
+    memory.set(key, { body, expires: Date.now() + ttl * 1000 });
+    if (edge) {
+      const response = Response.json(body, { headers: { 'Cache-Control': 'public, max-age=' + ttl } });
+      await edge.put(key, response).catch(() => {});
+    }
+    return Response.json(body);
+  } catch (error) {
+    if (local) return Response.json({ ...local.body, stale: true, warning: error.message });
+    return Response.json({ error: error.message, retryAt: error.retryAt }, { status: error.status || 502 });
+  }
+}
+
+export default {
+  async fetch(request) {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed', { status: 405 });
+    }
+    const url = new URL(request.url);
+    if (url.pathname.startsWith('/api/')) {
+      const route = apiRoute(url);
+      return route ? cachedResponse(request, ...route) : Response.json({ error: 'Endpoint not found.' }, { status: 404 });
+    }
+    const asset = assets[url.pathname];
+    if (!asset) return new Response('Not found', { status: 404 });
+    return new Response(request.method === 'HEAD' ? null : asset.body, {
+      headers: { 'Content-Type': asset.type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' },
+    });
+  },
+};

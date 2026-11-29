@@ -1,0 +1,18 @@
+# OpenRoboto Monitor
+
+Dashboard for public OpenRoboto activity on Bittensor Finney (SN80). It tracks competition seasons, UID and coldkey emissions, distributor transfers and published payouts, and commit and pull request history for the OpenRoboto GitHub organization.
+
+## Run locally
+
+```sh
+npm run dev
+```
+
+Open http://127.0.0.1:8080. Node.js 22+ is sufficient. The dashboard uses public sources, requires no local API keys, and keeps watched addresses in browser storage.
+
+```sh
+npm run check
+npm run build
+```
+
+The build emits a dependency-free Sites Worker at `dist/server/index.js`. Its API reads OpenRoboto, Metagraphed, and GitHub. Emissions are subnet alpha from the last reported epoch. Backend weights are displayed separately. Payout wallets are identified from successful SN80 stake transfers tied to the public settlement plans. Current UIDs are joined by hotkey against the latest metagraph.
