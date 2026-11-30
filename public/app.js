@@ -1,4 +1,4 @@
-import { createGitHubReader } from './github-watch.js';
+import { alertIdentity, createGitHubReader } from './github-watch.js';
 
 const $ = id => document.getElementById(id);
 const icons = {
@@ -835,12 +835,6 @@ function renderAlertControl() {
   message.textContent = button.disabled ? 'Desktop alerts are unavailable in this browser.' :
     Notification.permission === 'denied' ? 'Allow notifications in your browser’s site settings.' :
     enabled ? 'Alerts run while this tab is open.' : '';
-}
-
-function alertIdentity(row) {
-  if (row.sha) return 'commit:' + row.repo + ':' + row.sha;
-  if (row.changeKey) return 'push:' + row.changeKey;
-  return [row.kind, row.url, row.title, row.state, row.date].join('|');
 }
 
 async function showGithubAlert(title, body) {

@@ -23,6 +23,8 @@ The GitHub feed refreshes every 7 minutes 30 seconds while the tab is visible. I
 
 Enable desktop alerts in the GitHub view and allow your browser to display notifications. The monitor continues checking while the dashboard tab is open if alerts are enabled. The first check establishes a baseline so historical entries do not generate alerts.
 
+On Linux, `node scripts/desktop-watch.mjs` checks once and uses `notify-send` to deliver any new publicly reported GitHub updates. A user timer can run it every 7 minutes 30 seconds with the browser closed. This workstation uses the `openroboto-desktop-watch.timer` user unit and stores its alert baseline under `~/.local/state/openroboto-monitor/`.
+
 The Submissions view loads every page of the public history for each listed competition. Search by submission UID, hotkey, current coldkey, model, or task ID and narrow by season or status. Private Shift uploads are visible to signed-in contributors on OpenRoboto Shift.
 
 The Emissions view filters by role and chain activity. The owner hotkey can have a validator permit, and its metagraph rewards are shown separately from the protocol owner allocation. Estimated TAO values use the spot price from a finalized Finney block, checked every 7 minutes 30 seconds while the tab is visible. During an RPC outage the dashboard labels the last dated quote, including the economics snapshot when it is the freshest available source.

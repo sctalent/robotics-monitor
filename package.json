@@ -7,6 +7,6 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "build:pages": "node scripts/build-pages.mjs",
-    "check": "node --check public/app.js && node --check public/github-watch.js && node --check public/sw.js && node --check worker.js"
+    "check": "node --check public/app.js && node --check public/github-watch.js && node --check public/sw.js && node --check worker.js && node --check scripts/desktop-watch.mjs"
   }
 }

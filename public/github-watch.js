@@ -1,3 +1,9 @@
+export function alertIdentity(row) {
+  if (row.sha) return 'commit:' + row.repo + ':' + row.sha;
+  if (row.changeKey) return 'push:' + row.changeKey;
+  return [row.kind, row.url, row.title, row.state, row.date].join('|');
+}
+
 export function createGitHubReader(github, cache) {
   const ORG = 'openroboto-ai';
   const GITHUB_CACHE_SECONDS = 450;
