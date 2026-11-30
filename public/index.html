@@ -6,8 +6,8 @@
   <meta name="description" content="Monitor Subnet 80 competition tracks, on-chain emissions, and OpenRoboto GitHub activity.">
   <meta name="theme-color" content="#f7f8fc">
   <title>OpenRoboto Monitor · Subnet 80</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script type="module" src="/app.js"></script>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -17,6 +17,7 @@
       <p class="nav-label">WORKSPACE</p>
       <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
       <a href="#tracks" data-page="tracks"><span data-icon="layers"></span>Tracks</a>
+      <a href="#submissions" data-page="submissions"><span data-icon="task"></span>Submissions</a>
       <a href="#emissions" data-page="emissions"><span data-icon="chart"></span>Emissions</a>
       <a href="#github" data-page="github"><span data-icon="git"></span>GitHub activity</a>
     </nav>
@@ -83,11 +84,26 @@
       </div>
     </section>
 
+    <section id="submissions" class="view" hidden>
+      <div class="view-heading"><h1>Submission history</h1><p>Browse public submissions across active and archived OpenRoboto seasons.</p></div>
+      <section class="panel" aria-labelledby="submission-title">
+        <div class="panel-heading"><div><h2 id="submission-title">Public submissions</h2><p id="submission-meta" role="status">Loading seasons…</p></div></div>
+        <div class="table-controls">
+          <label class="search"><span data-icon="search"></span><input type="search" id="submission-search" placeholder="UID, key, model, or task ID" aria-label="Search by UID, key, model, or task ID"></label>
+          <label class="select"><span class="sr-only">Season</span><select id="submission-season"><option value="">All seasons</option></select></label>
+          <label class="select"><span class="sr-only">Submission status</span><select id="submission-status"><option value="">All statuses</option></select></label>
+        </div>
+        <div id="submission-results"></div>
+      </section>
+    </section>
+
     <section id="github" class="view" hidden>
       <div class="view-heading"><h1>GitHub activity</h1><p>Public updates across OpenRoboto repositories. Checks every 7 minutes 30 seconds while this tab is visible.</p></div>
       <section class="panel" aria-labelledby="repo-title">
         <div class="panel-heading"><div><h2 id="repo-title">Repository activity</h2><p id="git-meta">Public OpenRoboto repositories</p></div><a class="button" id="repo-link" href="https://github.com/openroboto-ai" target="_blank" rel="noopener">Open on GitHub <span data-icon="out"></span></a></div>
         <div class="table-controls">
+          <button type="button" class="button" id="desktop-alerts" aria-pressed="false">Enable desktop alerts</button>
+          <span class="control-label" id="desktop-alert-status" role="status"></span>
           <label class="select"><span class="control-label">Repository</span><select id="repo"></select></label>
           <label class="select" id="branch-label"><span class="control-label">Branch</span><select id="branch"></select></label>
           <div class="switcher" id="git-tabs" aria-label="Activity type"></div>

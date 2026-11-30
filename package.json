@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
-    "check": "node --check public/app.js && node --check public/github-watch.js && node --check worker.js"
+    "build:pages": "node scripts/build-pages.mjs",
+    "check": "node --check public/app.js && node --check public/github-watch.js && node --check public/sw.js && node --check worker.js"
   }
 }

@@ -11,6 +11,7 @@ const GITHUB_WEB = 'https://github.com';
 const GITHUB_ORG = 'openroboto-ai';
 const GITHUB_CACHE_SECONDS = 450;
 const memory = new Map();
+const monitorAgent = typeof window === 'undefined' ? { 'User-Agent': 'OpenRoboto-Monitor/1.0' } : {};
 let githubCoreRetryAt = 0;
 
 class SourceError extends Error {
@@ -25,7 +26,7 @@ class SourceError extends Error {
 
 async function upstream(url, service, headers = {}) {
   const response = await fetch(url, {
-    headers: { Accept: 'application/json', 'User-Agent': 'OpenRoboto-Monitor/1.0', ...headers },
+    headers: { Accept: 'application/json', ...monitorAgent, ...headers },
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new SourceError(service, response);
@@ -45,7 +46,11 @@ async function github(path) {
     if (!search && Date.now() < githubCoreRetryAt) {
       throw Object.assign(new Error('GitHub rate limit reached.'), { status: 429, retryAt: githubCoreRetryAt });
     }
-    return await upstream(GITHUB + path, 'GitHub', { 'X-GitHub-Api-Version': '2022-11-28' });
+    const token = typeof process === 'undefined' ? null : process.env.SN80_GITHUB_TOKEN;
+    return await upstream(GITHUB + path, 'GitHub', {
+      'X-GitHub-Api-Version': '2022-11-28',
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+    });
   } catch (error) {
     if (search || error.status !== 429) throw error;
     githubCoreRetryAt = error.retryAt || Date.now() + 60000;
@@ -57,7 +62,7 @@ async function github(path) {
 
 async function githubDocument(path) {
   const response = await fetch(GITHUB_WEB + path, {
-    headers: { 'User-Agent': 'OpenRoboto-Monitor/1.0' },
+    headers: monitorAgent,
     signal: AbortSignal.timeout(10000),
   });
   if (!response.ok) throw new SourceError('GitHub', response);
@@ -146,7 +151,7 @@ async function readPublicGitHub(path) {
 async function finneyRpc(endpoint, method, params) {
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'User-Agent': 'OpenRoboto-Monitor/1.0' },
+    headers: { 'Content-Type': 'application/json', ...monitorAgent },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
     signal: AbortSignal.timeout(4000),
   });
@@ -241,6 +246,25 @@ async function readLeaderboard(id, track) {
   return { data: result.data.data, meta: result.data.meta };
 }
 
+async function readSubmissions(id) {
+  const rows = new Map();
+  for (let offset = 0; ; ) {
+    const params = new URLSearchParams({ competition: id, limit: '500', offset: String(offset) });
+    const { data: result } = await openRoboto('/api/v1/submissions/history?' + params);
+    for (const row of result.data) {
+      const { id: recordId, uid, hotkey, task_id, hf_repo_id, hf_commit, eval_status, avg_score, submitted_at, updated_at, reject_reason } = row;
+      rows.set(recordId ?? task_id, {
+        recordId, uid, hotkey, taskId: task_id, model: hf_repo_id, revision: hf_commit, status: eval_status,
+        score: avg_score, submittedAt: submitted_at, updatedAt: updated_at,
+        rejection: typeof reject_reason === 'string' ? reject_reason.slice(0, 500) : null,
+      });
+    }
+    if (!result.meta?.page?.has_more) return { data: [...rows.values()] };
+    if (!result.data.length) throw new Error('OpenRoboto returned an incomplete submission history.');
+    offset += result.data.length;
+  }
+}
+
 async function readSettlement(id) {
   const { data } = (await openRoboto('/api/v1/settlements/' + id)).data;
   const plans = (data.plans || []).filter(plan => /^0x[0-9a-f]{64}$/i.test(plan.last_tx_hash || ''));
@@ -282,6 +306,7 @@ function apiRoute(url) {
   if (url.pathname === '/api/tracks') return [300, readTracks];
   if (url.pathname === '/api/weights') return [300, readWeights];
   if (url.pathname === '/api/settlements') return [300, async () => (await openRoboto('/api/v1/settlements?limit=100')).data];
+  if (url.pathname === '/api/submissions' && integer.test(id)) return [300, () => readSubmissions(id)];
   if (url.pathname === '/api/settlement' && integer.test(id)) {
     return [300, () => readSettlement(id)];
   }

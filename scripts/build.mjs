@@ -6,6 +6,7 @@ for (const [name, type] of [
   ['styles.css', 'text/css'],
   ['app.js', 'text/javascript'],
   ['github-watch.js', 'text/javascript'],
+  ['sw.js', 'text/javascript'],
 ]) {
   const path = name === 'index.html' ? '/' : '/' + name;
   assets[path] = { type: type + '; charset=utf-8', body: await readFile(new URL('../public/' + name, import.meta.url), 'utf8') };

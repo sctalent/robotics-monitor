@@ -56,6 +56,7 @@ const PRICE_REFRESH_MS = 450_000;
 const LIVE_QUOTE_MAX_AGE_MS = PRICE_REFRESH_MS + 150_000;
 const OP = 'https://openroboto.ai/';
 const explorer = 'https://bittensor.ai/explorer/account/';
+const ALERT_PREFERENCE = 'sn80-github-alerts-v1';
 const trackCatalog = [
   { id: 'task', name: 'Task Authoring', icon: 'task', color: 'violet', url: OP + '#/tasks', description: 'Public robotics task pool and authoring seasons.' },
   { id: 'data', name: 'Egocentric Data', icon: 'video', color: 'mint', url: 'https://shift.openroboto.ai/home', description: 'First-person robotics data collection through OpenRoboto Shift.' },
@@ -73,6 +74,7 @@ function getWatchlist() {
 const state = {
   data: {}, errors: {}, requests: {}, page: 'overview', watch: getWatchlist(),
   track: 'task', season: null, emission: 'uid', uidPage: 1,
+  submissionSeason: '', submissionPage: 1, submissionsLoading: false,
   git: { repo: '', branch: '', feed: 'all', page: 1 },
 };
 
@@ -105,8 +107,39 @@ const browserGitHub = createGitHubReader(async path => {
   }
 });
 
+let pagesApi;
+async function feedResponse(path) {
+  const options = { cache: 'no-cache', signal: AbortSignal.timeout(23000) };
+  if (!document.documentElement.hasAttribute('data-static-host')) return fetch(path, options);
+  const savedName = ({ '/api/github-watch': 'github-watch', '/api/weights': 'weights' })[path];
+  let saved;
+  if (savedName) {
+    try {
+      const url = new URL('./api-data/' + savedName + '.json', import.meta.url);
+      url.searchParams.set('refresh', String(Math.floor(Date.now() / 300_000)));
+      const response = await fetch(url, { ...options, signal: AbortSignal.timeout(4500) });
+      if (response.ok) saved = await response.json();
+    } catch { /* The other browser sources are still available. */ }
+    if (path === '/api/weights') {
+      return saved ? Response.json(saved) : Response.json({ error: 'The published weight snapshot is unavailable.' }, { status: 503 });
+    }
+    if (saved && Date.now() - Date.parse(saved.checkedAt) <= 12 * 60_000 && !saved.commitsIncomplete && !saved.pullsIncomplete &&
+        !saved.eventsIncomplete && !saved.activityIncomplete && !saved.releasesIncomplete) return Response.json(saved);
+  }
+  pagesApi ||= import('./pages-api.js').then(module => module.default);
+  const response = await (await pagesApi).fetch(new Request(new URL(path, location.origin), options));
+  if (saved) {
+    const live = await response.clone().json();
+    if (!response.ok || (live.commitsIncomplete || live.pullsIncomplete || live.eventsIncomplete || live.activityIncomplete ||
+        live.releasesIncomplete) && live.data?.length < saved.data.length) {
+      return Response.json({ ...saved, stale: true, warning: 'The live GitHub feed is delayed.' });
+    }
+  }
+  return response;
+}
+
 async function readFeed(path) {
-  const response = await fetch(path, { cache: 'no-cache', signal: AbortSignal.timeout(23000) });
+  const response = await feedResponse(path);
   const data = await response.json();
   const global = path === '/api/github-watch';
   if (global && data.eventsIncomplete) {
@@ -209,20 +242,25 @@ function switcher(items, active, dataKey) {
 function setPage() {
   const [requested, track] = location.hash.slice(1).split('/');
   if (requested === 'main') return;
-  state.page = ['overview', 'tracks', 'emissions', 'github'].includes(requested) ? requested : 'overview';
+  state.page = ['overview', 'tracks', 'submissions', 'emissions', 'github'].includes(requested) ? requested : 'overview';
   if (state.page === 'tracks' && track && trackCatalog.some(item => item.id === track)) {
     if (state.track !== track) state.season = null;
     state.track = track;
+  }
+  if (state.page === 'submissions') {
+    state.submissionSeason = /^\d+$/.test(track || '') ? track : '';
+    state.submissionPage = 1;
   }
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== state.page;
   for (const item of document.querySelectorAll('[data-page]')) {
     if (item.dataset.page === state.page) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  $('breadcrumb').textContent = ({ overview: 'Overview', tracks: 'Tracks', emissions: 'Emissions', github: 'GitHub activity' })[state.page];
+  $('breadcrumb').textContent = ({ overview: 'Overview', tracks: 'Tracks', submissions: 'Submissions', emissions: 'Emissions', github: 'GitHub activity' })[state.page];
   window.scrollTo(0, 0);
   render();
   if (state.page === 'tracks') refreshTrackDetail();
+  if (state.page === 'submissions') refreshSubmissions();
   if (state.page === 'github') refreshGit();
 }
 
@@ -308,7 +346,8 @@ function renderTracks() {
   if (!state.data.tracks) body = unavailable('tracks', 'Loading competition seasons…');
   const options = track.seasons.map(row => '<option value="' + row.id + '"' + (row.id === season?.id ? ' selected' : '') + '>' + escape(row.label) + '</option>').join('');
   $('track-detail').innerHTML = '<div class="panel-heading"><div><h2>' + escape(track.name) + '</h2><p>' + escape(track.description) +
-    '</p></div>' + link(track.url, 'Official track ↗', 'button') + '</div>' + note('tracks') +
+    '</p></div><div class="panel-actions">' + (season ? '<a class="button" href="#submissions/' + season.id + '">All submissions</a>' : '') +
+    link(track.url, 'Official track ↗', 'button') + '</div></div>' + note('tracks') +
     (season ? '<div class="table-controls"><label class="select"><span class="control-label">Season</span><select id="season-select">' + options +
       '</select></label><span>' + badge(season.status) + '</span></div>' : '') +
     (season ? '<div class="table-note">Competition #' + season.id + (season.base_model_family ? ' · ' + escape(season.base_model_family) : '') +
@@ -344,6 +383,85 @@ function trackTable(track, info) {
     track === 'sim' ? escape(row.model?.name || '—') : row.qualified ? badge('Qualified') : '—',
     [track === 'sim' ? pct(row.score?.mean) : row.total_score == null ? '—' : row.total_score + ' / ' + row.planned],
   ]));
+}
+
+function submissionSeasons() {
+  return getTracks().flatMap(track => track.seasons.map(season => ({ ...season, category: track.name })));
+}
+
+function refreshSubmissions(force = false) {
+  if (state.submissionsLoading) return;
+  const selected = state.submissionSeason;
+  const seasons = submissionSeasons().filter(season => !selected || String(season.id) === selected);
+  if (!seasons.length) return;
+  state.submissionsLoading = true;
+  const jobs = [...seasons];
+  return (async () => {
+    try {
+      while (jobs.length && state.page === 'submissions') {
+        await Promise.all(jobs.splice(0, 4).map(season =>
+          load('submissions-' + season.id, query('/api/submissions', { id: season.id }), force)));
+      }
+    } finally {
+      state.submissionsLoading = false;
+      if (state.page === 'submissions') {
+        renderSubmissions();
+        if (state.submissionSeason !== selected) refreshSubmissions();
+      }
+    }
+  })();
+}
+
+function renderSubmissions() {
+  const seasons = submissionSeasons();
+  const requested = state.submissionSeason;
+  const status = $('submission-status').value;
+  const search = $('submission-search').value.trim().toLowerCase();
+  $('submission-season').innerHTML = '<option value="">All seasons</option>' +
+    (requested && !seasons.some(season => String(season.id) === requested) ? '<option selected value="' + requested + '">Competition #' + requested + '</option>' : '') +
+    seasons.map(season => '<option value="' + season.id + '"' + (String(season.id) === requested ? ' selected' : '') + '>' +
+      escape(season.category + ' · ' + season.label) + '</option>').join('');
+  const selected = seasons.filter(season => !requested || String(season.id) === requested);
+  const available = selected.filter(season => state.data['submissions-' + season.id]);
+  const failed = selected.filter(season => state.errors['submissions-' + season.id]);
+  const wallets = new Map(neurons().map(row => [row.hotkey, row.coldkey]));
+  const rows = available.flatMap(season => state.data['submissions-' + season.id].data.map(record => ({
+    ...record, season, coldkey: wallets.get(record.hotkey),
+  })));
+  const statuses = [...new Set([status, ...rows.map(row => row.status)].filter(Boolean))].sort();
+  $('submission-status').innerHTML = '<option value="">All statuses</option>' + statuses.map(item =>
+    '<option value="' + escape(item) + '"' + (item === status ? ' selected' : '') + '>' + escape(item.replaceAll('_', ' ')) + '</option>').join('');
+  const uidQuery = /^(?:#|uid\s*[:#]?\s*)?(\d+)$/i.exec(search);
+  const matches = rows.filter(row => (!status || row.status === status) && (!search || (uidQuery
+    ? row.uid != null && Number(row.uid) === Number(uidQuery[1])
+    : [row.hotkey, row.coldkey, row.taskId, row.model, row.revision].some(value => value?.toLowerCase().includes(search)))));
+  matches.sort((a, b) => Date.parse(b.submittedAt || b.updatedAt) - Date.parse(a.submittedAt || a.updatedAt) ||
+    (b.recordId ?? 0) - (a.recordId ?? 0));
+  const size = 25;
+  state.submissionPage = Math.min(state.submissionPage, Math.max(1, Math.ceil(matches.length / size)));
+  const start = (state.submissionPage - 1) * size;
+  const visible = matches.slice(start, start + size);
+  $('submission-meta').textContent = number.format(matches.length) + ' matches · ' + number.format(rows.length) + ' submissions · ' +
+    available.length + ' of ' + selected.length + ' seasons loaded' + (state.submissionsLoading ? ' · Loading…' : '');
+  const errors = failed.length ? '<div class="notice">Some submission histories could not be refreshed. Use Refresh to retry. ' +
+    escape(failed.map(season => season.label).join(', ')) + '</div>' : '';
+  const privacy = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. ' +
+    'Private egocentric uploads are listed in ' + link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>';
+  const output = visible.length ? table(['Season', 'Submission UID', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score'], 'Submitted'], visible.map(row => {
+    const task = row.taskId ? link('https://api.openroboto.ai/api/v1/submissions/' + encodeURIComponent(row.taskId), short(row.taskId), 'detail-link mono') : '';
+    const model = row.model ? link('https://huggingface.co/' + row.model.split('/').map(encodeURIComponent).join('/'), row.model, 'detail-link') : '';
+    return [
+      escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>',
+      keyCell(row.hotkey), keyCell(row.coldkey),
+      (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
+      (row.status ? badge(row.status) : '—') + (row.rejection ? '<small class="detail-label submission-reason" title="' + escape(row.rejection) + '">' + escape(row.rejection) + '</small>' : ''),
+      [amt(row.score)], date(row.submittedAt || row.updatedAt),
+    ];
+  })) + pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length,
+    start > 0, start + size < matches.length) : empty(state.submissionsLoading ? 'Loading public submissions…' :
+    state.errors.tracks ? 'The season catalog is unavailable. Use Refresh to retry.' :
+    search || status ? 'No submissions match these filters.' : 'No public submissions in this view.');
+  $('submission-results').innerHTML = errors + privacy + output;
 }
 
 const emissionTabs = [['uid', 'By UID'], ['coldkey', 'By coldkey'], ['distributors', 'Distributors & payouts']];
@@ -592,6 +710,7 @@ function refreshGit(force = false) {
 }
 
 function renderGitHub() {
+  renderAlertControl();
   const { repo, feed, branch, page } = state.git;
   const watch = state.data.gitWatch;
   const repos = watch?.repos || [];
@@ -646,6 +765,7 @@ function render() {
   $('refresh').disabled = Boolean(state.refreshing);
   if (state.page === 'overview') renderOverview();
   if (state.page === 'tracks') renderTracks();
+  if (state.page === 'submissions') renderSubmissions();
   if (state.page === 'emissions') renderEmissions();
   if (state.page === 'github') renderGitHub();
 }
@@ -669,6 +789,7 @@ async function refresh(force = false, full = true) {
     jobs.push(
       load('tracks', '/api/tracks', force).then(() => {
         if (state.page === 'tracks') refreshTrackDetail(force);
+        if (state.page === 'submissions') refreshSubmissions(force);
       }),
       load('weights', '/api/weights', force),
       load('ownerCut', '/api/owner-cut', force),
@@ -684,17 +805,96 @@ async function refresh(force = false, full = true) {
 
 let lastGithubRefresh = 0;
 let githubRefreshTimer;
+let alertPreference = null;
+let alertWorker;
+
+function readAlertPreference() {
+  try { return JSON.parse(localStorage.getItem(ALERT_PREFERENCE) || 'null'); }
+  catch { return alertPreference; }
+}
+
+function saveAlertPreference(preference) {
+  alertPreference = preference;
+  try {
+    if (preference) localStorage.setItem(ALERT_PREFERENCE, JSON.stringify(preference));
+    else localStorage.removeItem(ALERT_PREFERENCE);
+  } catch { /* Keep the browser session preference when storage is disabled. */ }
+}
+
+function alertsEnabled() {
+  return 'Notification' in window && Notification.permission === 'granted' && Boolean(readAlertPreference()?.enabledAt);
+}
+
+function renderAlertControl() {
+  const button = $('desktop-alerts');
+  const message = $('desktop-alert-status');
+  const enabled = alertsEnabled();
+  button.textContent = enabled ? 'Disable desktop alerts' : 'Enable desktop alerts';
+  button.setAttribute('aria-pressed', String(enabled));
+  button.disabled = !('Notification' in window) || !window.isSecureContext;
+  message.textContent = button.disabled ? 'Desktop alerts are unavailable in this browser.' :
+    Notification.permission === 'denied' ? 'Allow notifications in your browser’s site settings.' :
+    enabled ? 'Alerts run while this tab is open.' : '';
+}
+
+function alertIdentity(row) {
+  if (row.sha) return 'commit:' + row.repo + ':' + row.sha;
+  if (row.changeKey) return 'push:' + row.changeKey;
+  return [row.kind, row.url, row.title, row.state, row.date].join('|');
+}
+
+async function showGithubAlert(title, body) {
+  const url = new URL('./#github', import.meta.url).href;
+  if ('serviceWorker' in navigator) {
+    try {
+      alertWorker ||= navigator.serviceWorker.register(new URL('./sw.js', import.meta.url))
+        .then(() => navigator.serviceWorker.ready);
+      const registration = await alertWorker;
+      await registration.showNotification(title, { body, tag: 'sn80-github', data: { url } });
+      return;
+    } catch { alertWorker = null; }
+  }
+  const notification = new Notification(title, { body, tag: 'sn80-github' });
+  notification.onclick = () => { window.focus(); location.hash = 'github'; notification.close(); };
+}
+
+function checkGithubAlerts(feed) {
+  if (!feed || feed.stale || !alertsEnabled()) return;
+  async function check() {
+    const preference = readAlertPreference();
+    if (!preference?.enabledAt) return;
+    const seen = new Set(preference.seen || []);
+    const updates = [];
+    for (const row of feed.data) {
+      const id = alertIdentity(row);
+      if (!seen.has(id) && Date.parse(row.date) >= preference.enabledAt) updates.push(row);
+      seen.add(id);
+    }
+    if (updates.length) {
+      updates.sort(byActivity);
+      const latest = updates[0];
+      await showGithubAlert(updates.length === 1 ? 'New OpenRoboto GitHub update' :
+        updates.length + ' OpenRoboto GitHub updates', latest.repo + ' · ' + latest.title);
+    }
+    if (readAlertPreference()?.enabledAt === preference.enabledAt) {
+      saveAlertPreference({ ...preference, seen: [...seen].slice(-3000) });
+    }
+  }
+  const task = navigator.locks?.request('sn80-github-alerts', check) || check();
+  task.catch(() => { $('desktop-alert-status').textContent = 'The browser could not display a desktop alert.'; });
+}
+
 function refreshGithubActivity(force = false) {
   lastGithubRefresh = Date.now();
   clearTimeout(githubRefreshTimer);
   githubRefreshTimer = setTimeout(pollGithub, GITHUB_REFRESH_MS);
-  const jobs = [load('gitWatch', '/api/github-watch', force)];
+  const jobs = [load('gitWatch', '/api/github-watch', force).then(checkGithubAlerts)];
   if (state.page === 'github' && gitKey() !== 'gitWatch') jobs.push(refreshGit(force));
   return Promise.all(jobs);
 }
 
 function pollGithub() {
-  if (document.hidden) return;
+  if (document.hidden && !alertsEnabled()) return;
   const remaining = GITHUB_REFRESH_MS - (Date.now() - lastGithubRefresh);
   if (remaining <= 0) {
     refreshGithubActivity(true);
@@ -725,6 +925,18 @@ $('refresh').addEventListener('click', () => {
   refreshGithubActivity(true);
 });
 $('csv').addEventListener('click', exportCsv);
+$('desktop-alerts').addEventListener('click', async () => {
+  if (alertsEnabled()) {
+    saveAlertPreference(null);
+  } else if (await Notification.requestPermission() === 'granted') {
+    saveAlertPreference({ enabledAt: Date.now(), seen: (state.data.gitWatch?.data || []).map(alertIdentity) });
+    refreshGithubActivity(true);
+  }
+  renderAlertControl();
+});
+window.addEventListener('storage', event => {
+  if (event.key === ALERT_PREFERENCE && state.page === 'github') renderAlertControl();
+});
 for (const id of ['uid-search', 'role', 'chain-status', 'positive', 'watch-only']) {
   $(id).addEventListener('input', () => { state.uidPage = 1; renderEmissions(); });
 }
@@ -744,10 +956,22 @@ $('track-detail').addEventListener('change', event => {
   renderTracks();
   refreshTrackDetail();
 });
+$('submission-season').addEventListener('change', event => {
+  location.hash = 'submissions' + (event.target.value ? '/' + event.target.value : '');
+});
+for (const id of ['submission-search', 'submission-status']) {
+  $(id).addEventListener('input', () => { state.submissionPage = 1; renderSubmissions(); });
+}
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { emission, uidPage, copy, watch, feed, gitPage } = button.dataset;
+  const { emission, uidPage, copy, watch, feed, gitPage, submissionPage } = button.dataset;
+  if (submissionPage) {
+    state.submissionPage += Number(submissionPage);
+    renderSubmissions();
+    (document.querySelector('[data-submission-page="' + submissionPage + '"]:enabled') ||
+      $('submission-results').querySelector('.table-wrap'))?.focus();
+  }
   if (emission) {
     Object.assign(state, { emission, uidPage: 1 });
     renderEmissions();
