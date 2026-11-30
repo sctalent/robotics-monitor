@@ -109,13 +109,26 @@ async function readFeed(path) {
   const response = await fetch(path, { cache: 'no-cache', signal: AbortSignal.timeout(23000) });
   const data = await response.json();
   const global = path === '/api/github-watch';
-  const partial = data.commitsIncomplete || data.pullsIncomplete;
+  if (global && data.eventsIncomplete) {
+    try {
+      const events = await browserGitHub.readPublicEvents();
+      const changes = new Set(data.data.map(row => row.changeKey).filter(Boolean));
+      const releases = new Set(data.data.filter(row => row.kind === 'releases').map(row => row.url));
+      const updates = events.data.filter(row => (!row.changeKey || !changes.has(row.changeKey)) &&
+        (row.kind !== 'releases' || !releases.has(row.url)));
+      const known = new Set(data.data.map(row => [row.kind, row.url, row.title, row.date].join('|')));
+      data.data.push(...updates.filter(row => !known.has([row.kind, row.url, row.title, row.date].join('|'))));
+      data.eventsIncomplete = Boolean(events.stale);
+    } catch { /* The other GitHub feeds remain available. */ }
+  }
+  const partial = data.commitsIncomplete || data.pullsIncomplete || data.activityIncomplete || data.releasesIncomplete;
   if ((global || path.startsWith('/api/github?')) && (response.status === 429 || data.stale || partial)) {
     try {
       const params = new URLSearchParams(path.split('?')[1]);
       const fallback = global ? await browserGitHub.readGitHubWatch() :
         await browserGitHub.readGitHub(params.get('repo'), params.get('feed'), params.get('branch'), Number(params.get('page')));
-      if (!response.ok || !(fallback.commitsIncomplete || fallback.pullsIncomplete) ||
+      if (!response.ok || !(fallback.commitsIncomplete || fallback.pullsIncomplete || fallback.activityIncomplete ||
+          fallback.releasesIncomplete || fallback.eventsIncomplete) ||
           (partial && fallback.data.length > data.data.length)) {
         return { ...fallback, checkedAt: new Date().toISOString() };
       }
@@ -539,12 +552,16 @@ function exportCsv() {
 
 function activityList(rows) {
   return '<ul class="activity-list">' + rows.map(row => {
-    const pull = row.number != null;
-    const summary = pull ? '#' + row.number : row.sha?.slice(0, 8);
-    const branches = pull ? row.branch : row.branches?.join(', ');
-    return '<li><span class="row-icon" data-color="' + (pull ? 'mint' : 'violet') + '">' + icon(pull ? 'git' : 'commit') + '</span><div>' +
+    const kind = row.kind || (row.number != null ? 'pulls' : 'commits');
+    const summary = row.number != null ? '#' + row.number : row.sha?.slice(0, 8);
+    const branches = row.branch || row.branches?.join(', ');
+    const style = ({ commits: ['commit', 'violet'], pulls: ['git', 'mint'], issues: ['task', 'amber'],
+      releases: ['layers', 'mint'], events: ['refresh', 'violet'] })[kind];
+    const label = row.event || ({ pulls: 'Pull request', issues: 'Issue' })[kind];
+    const tail = label ? badge(label) + (row.state ? ' ' + badge(row.state) : '') : '';
+    return '<li><span class="row-icon" data-color="' + style[1] + '">' + icon(style[0]) + '</span><div>' +
       link(row.url, row.title) + '<small class="activity-meta">' + escape([row.repo, branches, summary, row.author].filter(Boolean).join(' · ')) + '</small></div><div class="activity-tail">' +
-      (pull ? badge(row.state) : '') + '<small>' + date(row.date) + '</small></div></li>';
+      tail + '<small>' + date(row.date) + '</small></div></li>';
   }).join('') + '</ul>';
 }
 
@@ -554,8 +571,10 @@ function byActivity(a, b) {
 
 function watchWarnings(watch, feed) {
   const messages = [];
-  if (feed !== 'pulls' && watch.commitsIncomplete) messages.push('Some branch histories are temporarily unavailable.');
-  if (feed !== 'commits' && watch.pullsIncomplete) messages.push('Some pull request updates are temporarily unavailable.');
+  if (['all', 'commits'].includes(feed) && watch.commitsIncomplete) messages.push('Some branch histories are temporarily unavailable.');
+  if (['all', 'pulls', 'issues'].includes(feed) && watch.pullsIncomplete) messages.push('Some GitHub issues and pull requests are temporarily unavailable.');
+  if (['all', 'events'].includes(feed) && (watch.eventsIncomplete || watch.activityIncomplete)) messages.push('Some public events are temporarily unavailable.');
+  if (['all', 'releases'].includes(feed) && watch.releasesIncomplete) messages.push('Some releases are temporarily unavailable.');
   return messages.length ? '<div class="notice">' + messages.join(' ') + '</div>' : '';
 }
 
@@ -581,10 +600,11 @@ function renderGitHub() {
     repoNames.map(name => '<option' + (name === repo ? ' selected' : '') + '>' + escape(name) + '</option>').join('');
   const repository = repos.find(row => row.name === repo);
   const branches = [...new Set([...(repository?.branches || []), branch].filter(Boolean))].sort();
-  $('branch-label').hidden = !repo || feed === 'pulls';
+  $('branch-label').hidden = !repo || !['all', 'commits'].includes(feed);
   $('branch').innerHTML = '<option value="">All branches</option>' +
     branches.map(name => '<option' + (name === branch ? ' selected' : '') + '>' + escape(name) + '</option>').join('');
-  $('git-tabs').innerHTML = switcher([['all', 'All activity'], ['commits', 'Commits'], ['pulls', 'Pull requests']], feed, 'feed');
+  $('git-tabs').innerHTML = switcher([['all', 'All activity'], ['commits', 'Commits'], ['pulls', 'Pull requests'],
+    ['issues', 'Issues'], ['releases', 'Releases'], ['events', 'Events']], feed, 'feed');
   $('repo-link').href = githubName(repo);
   const key = gitKey();
   const result = state.data[key];
@@ -598,26 +618,28 @@ function renderGitHub() {
   }
   const global = key === 'gitWatch';
   const rows = global ? result.data.filter(row => (!repo || row.repo === repo) &&
-    (feed === 'all' || (feed === 'pulls') === (row.number != null))).sort(byActivity) : result.data;
+    (feed === 'all' || feed === (row.kind || (row.number != null ? 'pulls' : 'commits')))).sort(byActivity) : result.data;
   const pageSize = 20;
   const currentPage = global ? Math.min(page, Math.max(1, Math.ceil(rows.length / pageSize))) : page;
   state.git.page = currentPage;
   const offset = (currentPage - 1) * pageSize;
   const visible = global ? rows.slice(offset, offset + pageSize) : rows;
-  const scope = global && feed !== 'pulls' ? '<div class="table-note">Up to 20 recent commits per branch. Select a repository and branch to browse its full history.</div>' : '';
-  const prLimit = global && feed !== 'commits' && result.pullsTruncated ?
-    '<div class="table-note">Showing the 100 most recently updated pull requests. Select a repository and Pull requests to browse its full history.</div>' : '';
+  const scope = global && ['all', 'events'].includes(feed) ?
+    '<div class="table-note">Public events can arrive hours after they happen. Open a push to see its complete commit range.</div>' : '';
+  const prLimit = global && ['all', 'pulls', 'issues'].includes(feed) && result.pullsTruncated ?
+    '<div class="table-note">Showing the 100 most recently updated issues and pull requests. Open GitHub to browse older items.</div>' : '';
   const historyLimit = result.historyLimited ? '<div class="table-note">Showing recent commits from GitHub’s public feed. ' +
     link(githubName(repo) + '/commits/' + encodeURIComponent(branch), 'Full history on GitHub ↗') + '</div>' : '';
   $('git-results').innerHTML = note(key) + (global ? watchWarnings(result, feed) : '') + scope + prLimit + historyLimit +
-    (visible.length ? activityList(visible) : empty('No ' + (feed === 'pulls' ? 'pull requests' : feed === 'commits' ? 'commits' : 'activity') + ' in this view.')) +
+    (visible.length ? activityList(visible) : empty('No ' + ({ all: 'activity', pulls: 'pull requests' }[feed] || feed) + ' in this view.')) +
     pager('git-page', 'Page ' + currentPage, currentPage > 1, global ? offset + pageSize < rows.length : result.hasMore);
 }
 
 function render() {
   const status = $('source-status');
   const keys = ['metagraph', 'tracks', 'gitWatch'];
-  const failed = keys.some(key => state.errors[key]) || state.data.gitWatch?.commitsIncomplete || state.data.gitWatch?.pullsIncomplete;
+  const watch = state.data.gitWatch;
+  const failed = keys.some(key => state.errors[key]) || (watch && watchWarnings(watch, 'all') !== '');
   const loaded = keys.every(key => state.data[key]);
   status.className = 'source-status' + (failed ? ' partial' : loaded ? ' live' : '');
   status.innerHTML = '<i></i>' + (failed ? 'Source delayed' : loaded ? 'Sources connected' : 'Connecting');

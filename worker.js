@@ -88,7 +88,7 @@ async function readPublicGitHub(path) {
     }
     return null;
   }
-  const match = url.pathname.match(/^\/repos\/openroboto-ai\/([a-zA-Z0-9_.-]+)\/(branches|commits|pulls)$/);
+  const match = url.pathname.match(/^\/repos\/openroboto-ai\/([a-zA-Z0-9_.-]+)\/(branches|commits|pulls|activity|releases)$/);
   if (!match) return null;
   const [, repo, feed] = match;
   const base = '/' + GITHUB_ORG + '/' + repo;
@@ -98,6 +98,29 @@ async function readPublicGitHub(path) {
     return { data: data.items, hasMore };
   }
   if (page !== 1) return null;
+  if (feed === 'activity') {
+    const document = await githubDocument(base + '/activity');
+    for (const match of document.matchAll(/<script[^>]*data-target="react-app\.embeddedData"[^>]*>([\s\S]*?)<\/script>/g)) {
+      const listing = JSON.parse(match[1]).payload?.activityList;
+      if (Array.isArray(listing?.items)) {
+        return { data: listing.items.map(row => ({
+          before: row.before, after: row.after, ref: row.ref, timestamp: row.pushedAt,
+          activity_type: row.pushType, actor: row.pusher,
+        })), hasMore: false };
+      }
+    }
+    return null;
+  }
+  if (feed === 'releases') {
+    const atom = await githubDocument(base + '/releases.atom');
+    if (!atom.includes('<feed')) return null;
+    const data = Array.from(atom.matchAll(/<entry>([\s\S]*?)<\/entry>/g), ([, entry]) => ({
+      name: atomValue(entry, 'title'), published_at: atomValue(entry, 'updated'),
+      html_url: entry.match(/<link[^>]*href="([^"]+)"/)?.[1],
+      author: { login: atomValue(entry, 'name') },
+    }));
+    return { data, hasMore: false };
+  }
   if (feed === 'branches') {
     const refs = await githubDocument(base + '.git/info/refs?service=git-upload-pack');
     if (!refs.includes('# service=git-upload-pack')) return null;
