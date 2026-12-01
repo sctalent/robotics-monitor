@@ -246,23 +246,36 @@ async function readLeaderboard(id, track) {
   return { data: result.data.data, meta: result.data.meta };
 }
 
-async function readSubmissions(id) {
+async function readPagedOpenRoboto(path, query, identify) {
   const rows = new Map();
   for (let offset = 0; ; ) {
-    const params = new URLSearchParams({ competition: id, limit: '500', offset: String(offset) });
-    const { data: result } = await openRoboto('/api/v1/submissions/history?' + params);
-    for (const row of result.data) {
-      const { id: recordId, uid, hotkey, task_id, hf_repo_id, hf_commit, eval_status, avg_score, submitted_at, updated_at, reject_reason } = row;
-      rows.set(recordId ?? task_id, {
-        recordId, uid, hotkey, taskId: task_id, model: hf_repo_id, revision: hf_commit, status: eval_status,
-        score: avg_score, submittedAt: submitted_at, updatedAt: updated_at,
-        rejection: typeof reject_reason === 'string' ? reject_reason.slice(0, 500) : null,
-      });
-    }
-    if (!result.meta?.page?.has_more) return { data: [...rows.values()] };
-    if (!result.data.length) throw new Error('OpenRoboto returned an incomplete submission history.');
+    const params = new URLSearchParams({ ...query, limit: '500', offset: String(offset) });
+    const { data: result } = await openRoboto(path + '?' + params);
+    for (const row of result.data) rows.set(identify(row), row);
+    if (!result.meta?.page?.has_more) return rows;
+    if (!result.data.length) throw new Error('OpenRoboto returned an incomplete record list.');
     offset += result.data.length;
   }
+}
+
+async function readSubmissions(id, track) {
+  const taskTrack = track === 'task';
+  const [history, taskPool] = await Promise.all([
+    readPagedOpenRoboto('/api/v1/submissions/history', { competition: id }, row => row.id ?? row.task_id),
+    taskTrack ? readPagedOpenRoboto('/api/v1/tasks', { competition_id: id }, row => row.task_id).catch(() => null) : null,
+  ]);
+  const data = [...history.values()].map(row => {
+    const { id: recordId, uid, hotkey, task_id, hf_repo_id, hf_commit, eval_status, avg_score, submitted_at, updated_at, reject_reason } = row;
+    const outcome = taskPool?.get(task_id);
+    const rejection = outcome?.reject_reason ?? reject_reason;
+    return {
+      recordId, uid, hotkey, taskId: task_id, model: hf_repo_id, revision: hf_commit,
+      status: outcome?.status || eval_status, taskStatus: outcome?.status || null,
+      score: outcome?.score ?? avg_score, submittedAt: submitted_at, updatedAt: updated_at,
+      rejection: typeof rejection === 'string' ? rejection.slice(0, 500) : null,
+    };
+  });
+  return { data, taskPoolUnavailable: taskTrack && !taskPool };
 }
 
 async function readSettlement(id) {
@@ -306,7 +319,7 @@ function apiRoute(url) {
   if (url.pathname === '/api/tracks') return [300, readTracks];
   if (url.pathname === '/api/weights') return [300, readWeights];
   if (url.pathname === '/api/settlements') return [300, async () => (await openRoboto('/api/v1/settlements?limit=100')).data];
-  if (url.pathname === '/api/submissions' && integer.test(id)) return [300, () => readSubmissions(id)];
+  if (url.pathname === '/api/submissions' && integer.test(id)) return [300, () => readSubmissions(id, params.get('track'))];
   if (url.pathname === '/api/settlement' && integer.test(id)) {
     return [300, () => readSettlement(id)];
   }

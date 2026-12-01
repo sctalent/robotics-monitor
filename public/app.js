@@ -49,7 +49,12 @@ const toAlpha = value => value == null ? null : Number(value) / 1e9;
 const date = value => value && Number.isFinite(new Date(value).getTime()) ? dateFormat.format(new Date(value)) : '—';
 const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.slice(-6) : value;
 const empty = text => '<div class="empty">' + escape(text) + '</div>';
-const badge = value => '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(String(value).replaceAll('_',' ')) + '</span>';
+const badge = (value, label = String(value).replaceAll('_', ' ')) => '<span class="badge ' +
+  escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(label) + '</span>';
+function submissionStatusLabel(status) {
+  const label = String(status).replaceAll('_', ' ');
+  return status === 'in_pool' ? 'In the pool' : label.charAt(0).toUpperCase() + label.slice(1);
+}
 const GITHUB_REFRESH_MS = 450_000;
 const PRICE_REFRESH_MS = 450_000;
 // Allow one polling interval plus the finalized-block and server-cache windows.
@@ -373,7 +378,7 @@ function trackTable(track, info) {
     if (!records.length) return empty('No public tasks in this season.');
     return '<div class="table-note">' + records.length + ' shown' + (info.meta?.page?.total ? ' · ' + number.format(info.meta.page.total) + ' published' : '') + '</div>' +
       table(['Task', 'Status', ['Score'], 'Updated'], records.map(record => [
-        escape(record.summary?.title || record.task_id), badge(record.status), [amt(record.score)], date(record.updated_at),
+        escape(record.summary?.title || record.task_id), badge(record.status, submissionStatusLabel(record.status)), [amt(record.score)], date(record.updated_at),
       ]));
   }
   const records = info.data?.rows || [];
@@ -400,7 +405,7 @@ function refreshSubmissions(force = false) {
     try {
       while (jobs.length && state.page === 'submissions') {
         await Promise.all(jobs.splice(0, 4).map(season =>
-          load('submissions-' + season.id, query('/api/submissions', { id: season.id }), force)));
+          load('submissions-' + season.id, query('/api/submissions', { id: season.id, track: season.track }), force)));
       }
     } finally {
       state.submissionsLoading = false;
@@ -424,13 +429,14 @@ function renderSubmissions() {
   const selected = seasons.filter(season => !requested || String(season.id) === requested);
   const available = selected.filter(season => state.data['submissions-' + season.id]);
   const failed = selected.filter(season => state.errors['submissions-' + season.id]);
+  const taskPoolUnavailable = available.some(season => state.data['submissions-' + season.id].taskPoolUnavailable);
   const wallets = new Map(neurons().map(row => [row.hotkey, row.coldkey]));
   const rows = available.flatMap(season => state.data['submissions-' + season.id].data.map(record => ({
     ...record, season, coldkey: wallets.get(record.hotkey),
   })));
   const statuses = [...new Set([status, ...rows.map(row => row.status)].filter(Boolean))].sort();
   $('submission-status').innerHTML = '<option value="">All statuses</option>' + statuses.map(item =>
-    '<option value="' + escape(item) + '"' + (item === status ? ' selected' : '') + '>' + escape(item.replaceAll('_', ' ')) + '</option>').join('');
+    '<option value="' + escape(item) + '"' + (item === status ? ' selected' : '') + '>' + escape(submissionStatusLabel(item)) + '</option>').join('');
   const uidQuery = /^(?:#|uid\s*[:#]?\s*)?(\d+)$/i.exec(search);
   const matches = rows.filter(row => (!status || row.status === status) && (!search || (uidQuery
     ? row.uid != null && Number(row.uid) === Number(uidQuery[1])
@@ -445,6 +451,8 @@ function renderSubmissions() {
     available.length + ' of ' + selected.length + ' seasons loaded' + (state.submissionsLoading ? ' · Loading…' : '');
   const errors = failed.length ? '<div class="notice">Some submission histories could not be refreshed. Use Refresh to retry. ' +
     escape(failed.map(season => season.label).join(', ')) + '</div>' : '';
+  const taskPoolNote = taskPoolUnavailable ? '<div class="notice">Showing evaluation status for seasons whose Task Pool results are temporarily unavailable.</div>' :
+    selected.some(season => season.track === 'task') ? '<div class="table-note">Task Authoring shows the Task Pool outcome and score when available.</div>' : '';
   const privacy = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. ' +
     'Private egocentric uploads are listed in ' + link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>';
   const output = visible.length ? table(['Season', 'Submission UID', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score'], 'Submitted'], visible.map(row => {
@@ -454,14 +462,16 @@ function renderSubmissions() {
       escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>',
       keyCell(row.hotkey), keyCell(row.coldkey),
       (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
-      (row.status ? badge(row.status) : '—') + (row.rejection ? '<small class="detail-label submission-reason" title="' + escape(row.rejection) + '">' + escape(row.rejection) + '</small>' : ''),
+      (row.status ? badge(row.status, submissionStatusLabel(row.status)) : '—') +
+        (row.season.track === 'task' && !row.taskStatus ? '<small class="detail-label">Evaluation status</small>' : '') +
+        (row.rejection ? '<small class="detail-label submission-reason" title="' + escape(row.rejection) + '">' + escape(row.rejection) + '</small>' : ''),
       [amt(row.score)], date(row.submittedAt || row.updatedAt),
     ];
   })) + pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length,
     start > 0, start + size < matches.length) : empty(state.submissionsLoading ? 'Loading public submissions…' :
     state.errors.tracks ? 'The season catalog is unavailable. Use Refresh to retry.' :
     search || status ? 'No submissions match these filters.' : 'No public submissions in this view.');
-  $('submission-results').innerHTML = errors + privacy + output;
+  $('submission-results').innerHTML = errors + taskPoolNote + privacy + output;
 }
 
 const emissionTabs = [['uid', 'By UID'], ['coldkey', 'By coldkey'], ['distributors', 'Distributors & payouts']];
