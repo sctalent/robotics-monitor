@@ -1,12 +1,16 @@
 {
-  "name": "openroboto-monitor",
-  "version": "1.0.0",
+  "name": "robotics-monitor",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "description": "Monitor for the Bittensor robotics subnets: competitions, champions, chain state, team announcements and code changes.",
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "build:pages": "node scripts/build-pages.mjs",
-    "check": "node --check public/app.js && node --check public/github-watch.js && node --check public/sw.js && node --check worker.js && node --check robotics.js && node --check scripts/desktop-watch.mjs && node --check scripts/robotics-events.mjs && node --check scripts/send-telegram.mjs"
+    "check": "node scripts/check.mjs"
+  },
+  "dependencies": {
+    "mongodb": "^6.22.0"
   }
 }

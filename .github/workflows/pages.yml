@@ -1,8 +1,10 @@
-name: Publish dashboard
+name: Publish monitor
 
 on:
   push:
     branches: [main]
+  # GitHub runs schedules late and rarely on free accounts; cron-job.org starts this workflow every 5 minutes
+  # through workflow_dispatch, and this schedule is only the fallback.
   schedule:
     - cron: '2-57/5 * * * *'
   workflow_dispatch:
@@ -16,6 +18,9 @@ concurrency:
   group: github-pages
   cancel-in-progress: false
 
+env:
+  MONITOR_PAGES_URL: https://sctalent.github.io/robotics-monitor/
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -27,19 +32,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+          cache: npm
+      - run: npm ci
       - run: npm run check
-      # The robotics event log compares each snapshot with the previous run's, kept in the Actions cache.
-      - name: Restore robotics state
+      # Events compare each run's snapshots with the previous run's, kept in the Actions cache.
+      - name: Restore monitor state
         uses: actions/cache/restore@v4
         with:
           path: .state
-          key: robotics-state-${{ github.run_id }}
-          restore-keys: robotics-state-
+          key: monitor-state-${{ github.run_id }}
+          restore-keys: monitor-state-
       - run: npm run build:pages
         env:
-          SN80_GITHUB_TOKEN: ${{ github.token }}
-          SN80_PAGES_URL: https://sctalent.github.io/openroboto-monitor/
-          ROBOTICS_STATE_FILE: .state/robotics-state.json
+          MONITOR_GITHUB_TOKEN: ${{ github.token }}
+          MONITOR_STATE_FILE: .state/monitor-state.json
+          DISCORD_MONGO_URI: ${{ secrets.DISCORD_MONGO_URI }}
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
@@ -54,9 +61,8 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          SN80_PAGES_URL: https://sctalent.github.io/openroboto-monitor/
-      - name: Save robotics state
+      - name: Save monitor state
         uses: actions/cache/save@v4
         with:
           path: .state
-          key: robotics-state-${{ github.run_id }}
+          key: monitor-state-${{ github.run_id }}

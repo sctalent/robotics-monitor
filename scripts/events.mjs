@@ -1,29 +1,12 @@
-// Compares the new robotics snapshot with the previous one, records change events and queues Telegram alerts.
-// The previous state comes from the Actions cache (ROBOTICS_STATE_FILE) or, failing that, the published site.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname } from 'node:path';
+// Compares each run's snapshots with the previous run's and records change events.
+// Alerts go to Telegram; notices only appear on the page.
+import { alertIdentity } from '../public/lib/github.js';
 
-const KEEP_EVENTS = 300;
+const KEEP_EVENTS = 500;
 const DEADLINE_WINDOW_MS = 24 * 3600_000;
 const SOURCE_DOWN_MS = 30 * 60_000;
-const ALERTS_FILE = new URL('../dist/telegram-alerts.json', import.meta.url);
 const ECONOMY_FIELDS = ['price', 'priceChange1d', 'priceChange7d', 'emissionShare', 'taoPerBlock', 'poolTao',
-  'registrationCost', 'registrationAllowed', 'openSlots'];
-
-async function readJson(path) {
-  try { return JSON.parse(await readFile(path, 'utf8')); }
-  catch { return null; }
-}
-
-async function readPublished(published, name) {
-  if (!published) return null;
-  try {
-    const url = new URL('./api-data/' + name + '.json', published);
-    url.searchParams.set('refresh', String(Date.now()));
-    const response = await fetch(url, { signal: AbortSignal.timeout(8000), cache: 'no-store' });
-    return response.ok ? await response.json() : null;
-  } catch { return null; }
-}
+  'registrationCost', 'registrationAllowed', 'openSlots', 'ownerHotkey', 'ownerColdkey'];
 
 function championKey(champion) {
   if (!champion) return null;
@@ -36,7 +19,7 @@ function championLabel(champion) {
 }
 
 // Keep the last good competition and chain data for a subnet whose source failed, and track how long each source has failed.
-export function mergeSnapshot(current, previous, now) {
+export function mergeOverview(current, previous, now) {
   const before = new Map((previous?.data?.subnets || []).map(subnet => [subnet.netuid, subnet]));
   const subnets = current.data.subnets.map(subnet => {
     const prior = before.get(subnet.netuid);
@@ -62,16 +45,9 @@ export function mergeSnapshot(current, previous, now) {
   return { ...current, data: { ...current.data, subnets } };
 }
 
-export function detectEvents(current, previous, knownIds, now) {
-  const events = [];
-  const seen = new Set(knownIds);
+function overviewEvents(current, previous, add, now) {
   const nowMs = Date.parse(now);
   const before = new Map((previous?.data?.subnets || []).map(subnet => [subnet.netuid, subnet]));
-  function add(event) {
-    if (seen.has(event.id)) return;
-    seen.add(event.id);
-    events.push({ at: now, ...event });
-  }
   for (const subnet of current.data.subnets) {
     const prior = before.get(subnet.netuid);
     const tag = { netuid: subnet.netuid, subnet: subnet.name };
@@ -125,19 +101,19 @@ export function detectEvents(current, previous, knownIds, now) {
     }
     const a = prior?.chain;
     const b = subnet.chain;
-    if (a && b && !subnet.staleChain && !prior.staleChain) {
+    if (a && b && !subnet.staleChain && !prior.staleChain && !subnet.staleEconomy && !prior.staleEconomy) {
       if (a.registrationCost > 0 && b.registrationCost > 0 && b.registrationCost <= a.registrationCost * 0.5) {
         add({ ...tag, id: subnet.netuid + ':registration:' + b.registrationCost.toPrecision(3) + ':' + now.slice(0, 13), severity: 'notice',
-          kind: 'chain', url: subnet.site, title: 'Registration cost fell to ' + b.registrationCost.toPrecision(3) + ' TAO',
+          kind: 'chain', title: 'Registration cost fell to ' + b.registrationCost.toPrecision(3) + ' TAO',
           detail: 'Was ' + a.registrationCost.toPrecision(3) + ' TAO.' });
       }
       if (a.emissionShare > 0 && b.emissionShare > 0 && Math.abs(b.emissionShare / a.emissionShare - 1) >= 0.25) {
-        add({ ...tag, id: subnet.netuid + ':emission:' + now.slice(0, 13), severity: 'notice', kind: 'chain', url: subnet.site,
+        add({ ...tag, id: subnet.netuid + ':emission:' + now.slice(0, 13), severity: 'notice', kind: 'chain',
           title: 'Emission share ' + (b.emissionShare > a.emissionShare ? 'rose' : 'fell') + ' to ' + (b.emissionShare * 100).toFixed(2) + '%',
           detail: 'Was ' + (a.emissionShare * 100).toFixed(2) + '%.' });
       }
       if (a.openSlots === 0 && b.openSlots > 0) {
-        add({ ...tag, id: subnet.netuid + ':slots:' + now.slice(0, 13), severity: 'notice', kind: 'chain', url: subnet.site,
+        add({ ...tag, id: subnet.netuid + ':slots:' + now.slice(0, 13), severity: 'notice', kind: 'chain',
           title: b.openSlots + ' registration slots opened', detail: 'Registration cost ' + (b.registrationCost?.toPrecision(3) ?? '—') + ' TAO.' });
       }
     }
@@ -158,33 +134,69 @@ export function detectEvents(current, previous, knownIds, now) {
       }
     }
   }
+}
+
+function githubEvents(current, previous, subnets, add) {
+  for (const subnet of subnets) {
+    const now = current?.[subnet.github];
+    const before = previous?.[subnet.github];
+    // A partial or missing snapshot on either side would make old items look new.
+    if (!now?.data || !before?.data || now.stale || before.stale) continue;
+    const seen = new Set(before.data.map(alertIdentity));
+    const since = Date.parse(before.checkedAt) - 3600_000;
+    const fresh = now.data.filter(row => !seen.has(alertIdentity(row)) && Date.parse(row.date) >= since);
+    const tag = { netuid: subnet.netuid, subnet: subnet.name };
+    for (const row of fresh.filter(item => item.kind === 'releases')) {
+      add({ ...tag, id: 'gh:' + alertIdentity(row), severity: 'alert', kind: 'github', url: row.url,
+        title: 'New ' + (row.prerelease ? 'pre-release' : 'release') + ' in ' + row.repo + ': ' + row.title, detail: row.author ? 'By ' + row.author + '.' : '' });
+    }
+    const commits = new Map();
+    for (const row of fresh.filter(item => item.kind === 'commits')) {
+      if (!commits.has(row.repo)) commits.set(row.repo, []);
+      commits.get(row.repo).push(row);
+    }
+    for (const [repo, rows] of commits) {
+      add({ ...tag, id: 'gh:commits:' + subnet.github + '/' + repo + ':' + rows[0].sha, severity: 'notice', kind: 'github', url: rows[0].url,
+        title: rows.length + (rows.length === 1 ? ' new commit in ' : ' new commits in ') + repo, detail: rows[0].title });
+    }
+    for (const row of fresh.filter(item => item.kind === 'pulls' && item.state === 'merged')) {
+      add({ ...tag, id: 'gh:' + alertIdentity(row), severity: 'notice', kind: 'github', url: row.url,
+        title: 'Pull request merged in ' + row.repo + ': ' + row.title, detail: row.author ? 'By ' + row.author + '.' : '' });
+    }
+  }
+}
+
+function discordEvents(current, previous, subnets, add) {
+  if (!current?.data || !previous?.data || current.stale || previous.stale) return;
+  const since = Date.parse(previous.checkedAt) - 15 * 60_000;
+  for (const subnet of subnets) {
+    const seen = new Set((previous.data[subnet.netuid]?.posts || []).map(post => post.id));
+    for (const post of current.data[subnet.netuid]?.posts || []) {
+      if (seen.has(post.id) || Date.parse(post.at) < since) continue;
+      const first = post.text.split('\n').find(line => line.trim()) || post.text;
+      add({ netuid: subnet.netuid, subnet: subnet.name, id: 'discord:' + post.id, severity: post.important ? 'alert' : 'notice',
+        kind: 'discord', url: post.url, title: post.author + (post.thread ? ' in ' + post.thread : '') + ': ' + first.replaceAll('*', '').slice(0, 140),
+        detail: post.important ? 'Keywords: ' + post.keywords.join(', ') + '.' : '' });
+    }
+  }
+}
+
+export function detectEvents({ current, previous, history, subnets, now }) {
+  const events = [];
+  const seen = new Set(history.map(event => event.id));
+  const add = event => {
+    if (seen.has(event.id)) return;
+    seen.add(event.id);
+    events.push({ at: now, ...event });
+  };
+  if (current.overview?.data?.subnets && previous.overview?.data?.subnets && !current.overview.stale) {
+    overviewEvents(current.overview, previous.overview, add, now);
+  }
+  githubEvents(current.github, previous.github, subnets, add);
+  discordEvents(current.discord, previous.discord, subnets, add);
   return events;
 }
 
-export async function recordRoboticsEvents({ output, published, state }) {
-  const snapshotFile = new URL('robotics.json', output);
-  const eventsFile = new URL('robotics-events.json', output);
-  const current = await readJson(snapshotFile);
-  await mkdir(dirname(ALERTS_FILE.pathname), { recursive: true });
-  await writeFile(ALERTS_FILE, '[]');
-  if (!current?.data?.subnets) {
-    console.warn('No robotics snapshot to compare.');
-    return;
-  }
-  const saved = state ? await readJson(state) : null;
-  const previous = saved?.snapshot || await readPublished(published, 'robotics');
-  const history = saved?.events || (await readPublished(published, 'robotics-events'))?.data || [];
-  const now = new Date().toISOString();
-  const merged = current.stale ? current : mergeSnapshot(current, previous, now);
-  // Without an earlier snapshot there is nothing to compare, so the first run only sets the baseline.
-  const events = previous?.data?.subnets && !current.stale ? detectEvents(merged, previous, history.map(event => event.id), now) : [];
-  const all = [...events.reverse(), ...history].slice(0, KEEP_EVENTS);
-  await writeFile(snapshotFile, JSON.stringify(merged));
-  await writeFile(eventsFile, JSON.stringify({ data: all, checkedAt: now, baseline: !previous?.data?.subnets }));
-  await writeFile(ALERTS_FILE, JSON.stringify(events.filter(event => event.severity === 'alert')));
-  if (state) {
-    await mkdir(dirname(state), { recursive: true });
-    await writeFile(state, JSON.stringify({ snapshot: current.stale ? previous : merged, events: all }));
-  }
-  console.log(previous?.data?.subnets ? 'Recorded ' + events.length + ' robotics events.' : 'Set the robotics event baseline.');
+export function appendEvents(events, history) {
+  return [...events.slice().reverse(), ...history].slice(0, KEEP_EVENTS);
 }

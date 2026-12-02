@@ -3,30 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Monitor Subnet 80 competition tracks, on-chain emissions, and OpenRoboto GitHub activity.">
+  <meta name="description" content="Monitor the Bittensor robotics subnets: competitions, champions, deadlines, chain state, team announcements and code changes.">
   <meta name="theme-color" content="#f7f8fc">
-  <title>OpenRoboto Monitor · Subnet 80</title>
+  <title>Robotics Subnets Monitor</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235e3be3'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='700' font-size='19' fill='white' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#main">Skip to content</a>
+  <a class="skip" href="#view">Skip to content</a>
   <aside class="sidebar">
-    <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">O</span><span><strong>OpenRoboto</strong><small>Subnet monitor</small></span></a>
+    <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">R</span><span><strong>Robotics Subnets</strong><small>Bittensor monitor</small></span></a>
     <nav aria-label="Dashboard">
-      <p class="nav-label">WORKSPACE</p>
-      <a href="#overview" data-page="overview"><span data-icon="grid"></span>Overview</a>
-      <a href="#tracks" data-page="tracks"><span data-icon="layers"></span>Tracks</a>
-      <a href="#submissions" data-page="submissions"><span data-icon="task"></span>Submissions</a>
-      <a href="#emissions" data-page="emissions"><span data-icon="chart"></span>Emissions</a>
-      <a href="#github" data-page="github"><span data-icon="git"></span>GitHub activity</a>
-      <p class="nav-label nav-group">ROBOTICS SUBNETS</p>
-      <a href="#robotics" data-page="robotics"><span data-icon="robot"></span>All robotics subnets</a>
+      <p class="nav-label">MONITOR</p>
+      <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+      <a href="#events" data-nav="events"><span data-icon="bell"></span>Events</a>
+      <p class="nav-label nav-group">SUBNETS</p>
+      <div id="subnet-nav" class="subnet-nav"></div>
     </nav>
     <div class="sidebar-footer">
       <p class="nav-label">NETWORK</p>
-      <div class="network"><i></i><span><strong>Finney mainnet</strong><small>Bittensor · Netuid 80</small></span></div>
-      <a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto site <span data-icon="out"></span></a>
+      <div class="network"><i></i><span><strong>Finney mainnet</strong><small>Bittensor robotics subnets</small></span></div>
+      <a href="https://github.com/sctalent/robotics-monitor" target="_blank" rel="noopener">Source on GitHub <span data-icon="out"></span></a>
     </div>
   </aside>
   <main id="main">
@@ -34,105 +32,8 @@
       <div class="breadcrumb"><span>Monitor</span><span aria-hidden="true">/</span><strong id="breadcrumb">Overview</strong></div>
       <div class="top-actions"><span class="source-status" id="source-status" role="status"><i></i>Connecting</span><button class="button" type="button" id="refresh"><span data-icon="refresh"></span>Refresh</button></div>
     </header>
-
-    <section id="overview" class="view">
-      <div class="hero">
-        <div class="hero-copy">
-          <span class="hero-label"><span></span> BITTENSOR · SUBNET 80</span>
-          <h1>OpenRoboto <em>Monitor</em></h1>
-          <p>Follow competition tracks, on-chain emissions, and changes across the OpenRoboto GitHub repositories.</p>
-        </div>
-        <div class="hero-graphic" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="orbit orbit-three"></span><i class="point point-one"></i><i class="point point-two"></i><i class="point point-three"></i><div class="hero-badge"><small>NETUID</small><strong>80</strong></div></div>
-      </div>
-      <div class="metrics" id="metrics" aria-label="Subnet summary"></div>
-      <section class="section-block">
-        <div class="section-heading">
-          <div><h2>Competition tracks</h2><p>Live programs and archived seasons</p></div>
-          <a class="button" href="#tracks">All tracks <span data-icon="arrow"></span></a>
-        </div>
-        <div class="track-grid" id="overview-tracks"></div>
-      </section>
-      <div class="overview-panels">
-        <section class="panel compact">
-          <div class="panel-heading"><div><h2>Top emissions</h2><p>Highest on-chain rewards by UID</p></div><a class="icon-button" href="#emissions" aria-label="View all emissions" data-icon="arrow"></a></div>
-          <div id="overview-emissions"></div>
-        </section>
-        <section class="panel compact">
-          <div class="panel-heading"><div><h2>Recent GitHub activity</h2><p>Across all public OpenRoboto repositories</p></div><a class="icon-button" href="#github" aria-label="View GitHub activity" data-icon="arrow"></a></div>
-          <div id="overview-github"></div>
-        </section>
-      </div>
-    </section>
-
-    <section id="tracks" class="view" hidden>
-      <div class="view-heading"><h1>Competition tracks</h1><p>Season status, scoreboards, and public task or data records.</p></div>
-      <div class="track-grid" id="track-grid"></div>
-      <section class="panel section-block" id="track-detail"></section>
-    </section>
-
-    <section id="emissions" class="view" hidden>
-      <div class="view-heading"><h1>Emissions</h1><p>Track on-chain rewards, distributor wallets, and published payouts for SN80.</p></div>
-      <div class="switcher" id="emission-tabs" aria-label="Emission view"></div>
-      <div class="panel" id="emission-panel">
-        <div class="panel-heading"><div><h2 id="emission-title">On-chain distribution</h2><p id="emission-description">Last-epoch rewards in SN80 alpha.</p></div><button class="button" id="csv"><span data-icon="download"></span>Export CSV</button></div>
-        <div class="table-controls" id="emission-controls">
-          <label class="search"><span data-icon="search"></span><input type="search" id="uid-search" placeholder="Search UID, coldkey, or hotkey" aria-label="Search UID, coldkey, or hotkey"></label>
-          <label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Owner</option><option>Burn</option></select></label>
-          <label class="select"><span class="sr-only">Chain status</span><select id="chain-status"><option value="">All chain statuses</option><option>Active</option><option>Inactive</option></select></label>
-          <label class="check"><input type="checkbox" id="positive"> Emission only</label>
-          <label class="check"><input type="checkbox" id="watch-only"> Watched only</label>
-        </div>
-        <div id="emission-results"></div>
-      </div>
-    </section>
-
-    <section id="submissions" class="view" hidden>
-      <div class="view-heading"><h1>Submission history</h1><p>Browse public submissions across active and archived OpenRoboto seasons.</p></div>
-      <section class="panel" aria-labelledby="submission-title">
-        <div class="panel-heading"><div><h2 id="submission-title">Public submissions</h2><p id="submission-meta" role="status">Loading seasons…</p></div></div>
-        <div class="table-controls">
-          <label class="search"><span data-icon="search"></span><input type="search" id="submission-search" placeholder="UID, key, model, or task ID" aria-label="Search by UID, key, model, or task ID"></label>
-          <label class="select"><span class="sr-only">Season</span><select id="submission-season"><option value="">All seasons</option></select></label>
-          <label class="select"><span class="sr-only">Submission status</span><select id="submission-status"><option value="">All statuses</option></select></label>
-        </div>
-        <div id="submission-results"></div>
-      </section>
-    </section>
-
-    <section id="github" class="view" hidden>
-      <div class="view-heading"><h1>GitHub activity</h1><p>Public updates across OpenRoboto repositories. Checks every 7 minutes 30 seconds while this tab is visible.</p></div>
-      <section class="panel" aria-labelledby="repo-title">
-        <div class="panel-heading"><div><h2 id="repo-title">Repository activity</h2><p id="git-meta">Public OpenRoboto repositories</p></div><a class="button" id="repo-link" href="https://github.com/openroboto-ai" target="_blank" rel="noopener">Open on GitHub <span data-icon="out"></span></a></div>
-        <div class="table-controls">
-          <button type="button" class="button" id="desktop-alerts" aria-pressed="false">Enable desktop alerts</button>
-          <span class="control-label" id="desktop-alert-status" role="status"></span>
-          <label class="select"><span class="control-label">Repository</span><select id="repo"></select></label>
-          <label class="select" id="branch-label"><span class="control-label">Branch</span><select id="branch"></select></label>
-          <div class="switcher" id="git-tabs" aria-label="Activity type"></div>
-        </div>
-        <div id="git-results"></div>
-      </section>
-    </section>
-
-    <section id="robotics" class="view" hidden>
-      <div class="view-heading"><h1>Robotics subnets</h1><p>Competitions, champions, deadlines and chain state for Nepher (SN49), OpenRoboto (SN80), Swarm (SN124) and Unidroid (SN131).</p></div>
-      <div class="table-note robotics-meta" id="robotics-meta" role="status">Loading the robotics snapshot…</div>
-      <div class="subnet-grid" id="subnet-grid"></div>
-      <div class="overview-panels robotics-panels">
-        <section class="panel" aria-labelledby="robotics-events-title">
-          <div class="panel-heading"><div><h2 id="robotics-events-title">What changed</h2><p>New competitions, stage changes, new champions, deadlines within 24 hours, chain changes and source outages. Alerts also go to Telegram.</p></div></div>
-          <div class="table-controls"><div class="switcher" id="robotics-event-filter" aria-label="Event filter"></div></div>
-          <div id="robotics-events"></div>
-        </section>
-        <section class="panel" aria-labelledby="robotics-deadlines-title">
-          <div class="panel-heading"><div><h2 id="robotics-deadlines-title">Coming up</h2><p>The next scheduled step of every listed competition, soonest first.</p></div></div>
-          <div id="robotics-deadlines"></div>
-        </section>
-      </div>
-      <section class="panel section-block" id="subnet-detail"></section>
-    </section>
-
-    <footer class="footer"><span>Sources</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://openroboto.ai/#/docs" target="_blank" rel="noopener">OpenRoboto</a><a href="https://github.com/openroboto-ai" target="_blank" rel="noopener">GitHub</a></footer>
+    <div class="view" id="view" tabindex="-1"></div>
+    <footer class="footer"><span>Sources</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://www.nepher.ai/" target="_blank" rel="noopener">Nepher</a><a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto</a><a href="https://swarm124.com/" target="_blank" rel="noopener">Swarm</a><a href="https://unidroid.ai/" target="_blank" rel="noopener">Unidroid</a><a href="https://discord.com/invite/bittensor" target="_blank" rel="noopener">Bittensor Discord</a></footer>
   </main>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

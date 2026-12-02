@@ -1,45 +1,116 @@
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+// Builds the static site for GitHub Pages and takes this run's snapshots:
+// overview (all subnets), GitHub per organisation (every 10 minutes), Discord announcements and the event log.
+// The previous run's state comes from MONITOR_STATE_FILE (Actions cache) or, failing that, the published site.
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import './build.mjs';
-import { recordRoboticsEvents } from './robotics-events.mjs';
+import { serverSource } from './bundle.mjs';
+import { appendEvents, detectEvents, mergeOverview } from './events.mjs';
+import { githubSnapshotName, SUBNETS } from '../public/lib/subnets.js';
 
-const { default: worker } = await import('../dist/server/index.js');
-
-const publicDir = new URL('../public/', import.meta.url);
+const GITHUB_REFRESH_MS = 9.5 * 60_000;
+const published = process.env.MONITOR_PAGES_URL;
+const stateFile = process.env.MONITOR_STATE_FILE;
 const output = new URL('../dist/pages/', import.meta.url);
 const destination = new URL('api-data/', output);
-await mkdir(destination, { recursive: true });
-await cp(publicDir, output, { recursive: true });
+const alertsFile = new URL('../dist/telegram-alerts.json', import.meta.url);
 
+const { default: worker } = await import('../dist/server/index.js');
+await rm(output, { recursive: true, force: true });
+await mkdir(destination, { recursive: true });
+await cp(new URL('../public/', import.meta.url), output, { recursive: true });
 const index = await readFile(new URL('index.html', output), 'utf8');
 await writeFile(new URL('index.html', output), index.replace('<html lang="en">', '<html lang="en" data-static-host>'));
 await writeFile(new URL('.nojekyll', output), '');
-const shared = await readFile(new URL('github-watch.js', publicDir), 'utf8');
-const routes = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
-const robotics = await readFile(new URL('../robotics.js', import.meta.url), 'utf8');
-await writeFile(new URL('pages-api.js', output), 'const assets = {};\n' + shared + '\n' + robotics + '\n' + routes);
+await writeFile(new URL('pages-api.js', output), 'const assets = {};\n' + await serverSource());
+await writeFile(alertsFile, '[]');
 
-async function snapshot(name) {
-  const response = await worker.fetch(new Request('https://build.openroboto-monitor.invalid/api/' + name));
-  const data = await response.json();
-  if (response.ok && !data.stale) {
-    await writeFile(new URL(name + '.json', destination), JSON.stringify(data));
-    console.log('Prepared ' + name);
-    return;
-  }
-  const published = process.env.SN80_PAGES_URL;
-  const fallback = published && await fetch(new URL('./api-data/' + name + '.json', published), {
-    signal: AbortSignal.timeout(8000),
-  }).catch(() => null);
-  if (fallback?.ok) {
-    const previous = await fallback.json();
-    await writeFile(new URL(name + '.json', destination), JSON.stringify({
-      ...previous, stale: true, warning: data.error || data.warning || 'Source delayed.',
-    }));
-    console.log('Preserved previous ' + name + ' snapshot');
-    return;
-  }
-  console.warn('Snapshot temporarily unavailable: ' + name);
+async function readJson(path) {
+  try { return JSON.parse(await readFile(path, 'utf8')); } catch { return null; }
 }
 
-await Promise.all(['github-watch', 'weights', 'robotics'].map(snapshot));
-await recordRoboticsEvents({ output: destination, published: process.env.SN80_PAGES_URL, state: process.env.ROBOTICS_STATE_FILE });
+async function readPublished(name) {
+  if (!published) return null;
+  try {
+    const url = new URL('./api-data/' + name + '.json', published);
+    url.searchParams.set('refresh', String(Date.now()));
+    const response = await fetch(url, { signal: AbortSignal.timeout(8000), cache: 'no-store' });
+    return response.ok ? await response.json() : null;
+  } catch { return null; }
+}
+
+async function route(path) {
+  const response = await worker.fetch(new Request('https://build.robotics-monitor.invalid' + path));
+  const data = await response.json();
+  if (!response.ok || data.stale) throw new Error(data.error || data.warning || 'HTTP ' + response.status);
+  return data;
+}
+
+function stale(previous, error) {
+  return previous ? { ...previous, stale: true, warning: error.message || 'Source delayed.' } : null;
+}
+
+async function write(name, data) {
+  if (data) await writeFile(new URL(name + '.json', destination), JSON.stringify(data));
+}
+
+const state = (stateFile && await readJson(stateFile)) || null;
+const previous = {
+  overview: state?.overview || await readPublished('overview'),
+  discord: state?.discord || await readPublished('discord'),
+  github: state?.github || Object.fromEntries(await Promise.all(SUBNETS.map(async subnet =>
+    [subnet.github, await readPublished(githubSnapshotName(subnet.github))]))),
+  weights: await readPublished('sn80-weights'),
+};
+const history = state?.events || (await readPublished('events'))?.data || [];
+const now = new Date().toISOString();
+
+const [overview, weights, github, discord] = await Promise.all([
+  route('/api/overview').catch(error => stale(previous.overview, error)),
+  route('/api/sn80/weights').catch(error => stale(previous.weights, error)),
+  Promise.all(SUBNETS.map(async subnet => {
+    const before = previous.github?.[subnet.github];
+    // GitHub refreshes every other run to stay inside the token's hourly budget.
+    if (before && !before.stale && Date.now() - Date.parse(before.checkedAt) < GITHUB_REFRESH_MS) return [subnet.github, before];
+    return [subnet.github, await route('/api/github?org=' + encodeURIComponent(subnet.github)).catch(error => stale(before, error))];
+  })).then(Object.fromEntries),
+  (async () => {
+    if (!process.env.DISCORD_MONGO_URI) return previous.discord ? { ...previous.discord, stale: true, warning: 'Discord is not configured.' } : null;
+    try {
+      const { readDiscord } = await import('./discord.mjs');
+      const result = await readDiscord({ uri: process.env.DISCORD_MONGO_URI, database: process.env.DISCORD_DATABASE, subnets: SUBNETS });
+      return { ...result, checkedAt: new Date().toISOString() };
+    } catch (error) {
+      console.warn('Discord unavailable: ' + error.message);
+      return stale(previous.discord, error);
+    }
+  })(),
+]);
+
+const merged = overview && !overview.stale ? mergeOverview(overview, previous.overview, now) : overview;
+const current = { overview: merged, github, discord };
+// Without an earlier overview there is nothing to compare, so the first run only sets the baseline.
+// It still records deadlines that are already due, silently, so they are not alerted as new on the next run.
+const baseline = !previous.overview?.data?.subnets;
+const events = baseline ? [] : detectEvents({ current, previous, history, subnets: SUBNETS, now });
+const silent = baseline && merged?.data?.subnets
+  ? detectEvents({ current, previous: current, history, subnets: SUBNETS, now }).map(event => ({ ...event, severity: 'notice', baseline: true }))
+  : [];
+const all = appendEvents([...silent, ...events], history);
+
+await write('overview', merged);
+await write('sn80-weights', weights);
+await write('discord', discord);
+for (const subnet of SUBNETS) await write(githubSnapshotName(subnet.github), github[subnet.github]);
+await write('events', { data: all, checkedAt: now, baseline });
+await writeFile(alertsFile, JSON.stringify(events.filter(event => event.severity === 'alert')));
+if (stateFile) {
+  await mkdir(dirname(stateFile), { recursive: true });
+  await writeFile(stateFile, JSON.stringify({
+    overview: merged && !merged.stale ? merged : previous.overview, github,
+    discord: discord && !discord.stale ? discord : previous.discord, events: all,
+  }));
+}
+console.log((baseline ? 'Set the event baseline. ' : 'Recorded ' + events.length + ' events. ') +
+  'Overview ' + (merged ? (merged.stale ? 'stale' : 'fresh') : 'missing') + ', Discord ' + (discord ? (discord.stale ? 'stale' : 'fresh') : 'off') +
+  ', GitHub ' + Object.values(github).filter(item => item && !item.stale).length + '/' + SUBNETS.length + '.');

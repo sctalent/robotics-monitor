@@ -2,18 +2,19 @@
 // Needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID; without them it only reports what it would send.
 import { readFile } from 'node:fs/promises';
 
-const dashboard = (process.env.SN80_PAGES_URL || 'https://sctalent.github.io/openroboto-monitor/') + '#robotics';
+const site = process.env.MONITOR_PAGES_URL || 'https://sctalent.github.io/robotics-monitor/';
 let alerts = [];
 try { alerts = JSON.parse(await readFile(new URL('../dist/telegram-alerts.json', import.meta.url), 'utf8')); }
-catch { console.log('No queued robotics alerts.'); process.exit(0); }
-if (!alerts.length) { console.log('No new robotics alerts.'); process.exit(0); }
+catch { console.log('No queued alerts.'); process.exit(0); }
+if (!alerts.length) { console.log('No new alerts.'); process.exit(0); }
 
 const token = process.env.TELEGRAM_BOT_TOKEN;
 const chat = process.env.TELEGRAM_CHAT_ID;
 const lines = alerts.slice(0, 12).map(event =>
-  '• ' + (event.netuid ? 'SN' + event.netuid + ' ' : '') + event.subnet + ': ' + event.title + (event.detail ? '\n  ' + event.detail : ''));
+  '• ' + (event.netuid ? 'SN' + event.netuid + ' ' : '') + event.subnet + ': ' + event.title +
+  (event.detail ? '\n  ' + event.detail : '') + (event.url ? '\n  ' + event.url : ''));
 if (alerts.length > 12) lines.push('…and ' + (alerts.length - 12) + ' more.');
-const text = 'Robotics subnets: ' + alerts.length + (alerts.length === 1 ? ' alert' : ' alerts') + '\n\n' + lines.join('\n') + '\n\n' + dashboard;
+const text = 'Robotics subnets: ' + alerts.length + (alerts.length === 1 ? ' alert' : ' alerts') + '\n\n' + lines.join('\n') + '\n\n' + site + '#events';
 
 if (!token || !chat) {
   console.log('Telegram is not configured. Would send:\n' + text);
@@ -26,8 +27,7 @@ const response = await fetch('https://api.telegram.org/bot' + token + '/sendMess
   signal: AbortSignal.timeout(15000),
 });
 if (!response.ok) {
-  // Report the status only; the response never contains the token, but keep logs minimal.
   console.error('Telegram returned HTTP ' + response.status + '.');
   process.exit(1);
 }
-console.log('Sent ' + alerts.length + ' robotics alerts to Telegram.');
+console.log('Sent ' + alerts.length + ' alerts to Telegram.');

@@ -1,0 +1,35 @@
+// One snapshot of every robotics subnet: competitions from its adapter, plus chain state and source health.
+const COMPETITION_READERS = { 49: readNepher, 80: readOpenRoboto, 124: readSwarm, 131: readUnidroid };
+const COMPETITION_SOURCES = { 49: 'Nepher tournaments', 80: 'OpenRoboto seasons', 124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
+
+async function timed(name, task) {
+  const started = Date.now();
+  try {
+    const value = await task();
+    return { value, health: { name, ok: true, latencyMs: Date.now() - started } };
+  } catch (error) {
+    return { value: null, health: { name, ok: false, latencyMs: Date.now() - started, error: error.message || 'Source unavailable.' } };
+  }
+}
+
+async function readOverview() {
+  const economics = await timed('Chain economics', async () =>
+    (await upstream(CHAIN + '/economics?limit=200', 'Metagraphed')).data.data.subnets);
+  const subnets = await Promise.all(SUBNETS.map(async subnet => {
+    const reader = COMPETITION_READERS[subnet.netuid];
+    const [graph, detail] = await Promise.all([
+      timed('Metagraph', async () => (await readMetagraph(subnet.netuid)).data),
+      reader ? timed(COMPETITION_SOURCES[subnet.netuid], reader) : { value: null, health: { name: 'Competitions', ok: true, latencyMs: 0 } },
+    ]);
+    const economy = economics.value?.find(row => row.netuid === subnet.netuid) || null;
+    return {
+      netuid: subnet.netuid, name: economy?.name || subnet.name,
+      chain: chainSummary(economy, graph.value),
+      competitions: identify(detail.value?.competitions || [], graph.value),
+      note: detail.value?.note || null,
+      health: [economics.health, graph.health, detail.health],
+    };
+  }));
+  if (subnets.every(subnet => subnet.health.every(source => !source.ok))) throw new Error('Every robotics source is unavailable.');
+  return { data: { subnets } };
+}

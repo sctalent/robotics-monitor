@@ -1,0 +1,313 @@
+// One page per subnet, the same for every subnet: competitions, miners and emissions, GitHub and announcements.
+// Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
+import { SECTIONS, subnetByNetuid } from '../lib/subnets.js';
+import { note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
+import {
+  amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
+  signedShare, spotFormat, switcher, table, tao, when,
+} from '../lib/ui.js';
+import { competitionBlock } from './common.js';
+import { EXTRAS } from './extras.js';
+import { freshness } from './overview.js';
+
+const LIVE_QUOTE_MAX_AGE_MS = 10 * 60_000;
+const ui = { netuid: null, emission: 'uid', page: 1, repo: '', kind: 'all', gitPage: 1, posts: 'top' };
+
+function reset(netuid) {
+  if (ui.netuid === netuid) return;
+  Object.assign(ui, { netuid, emission: 'uid', page: 1, repo: '', kind: 'all', gitPage: 1, posts: 'top' });
+}
+
+// ---- Miners & emissions (any subnet) ----
+
+function neurons(netuid) { return state.data['metagraph-' + netuid]?.data?.neurons || []; }
+
+function spotQuote(netuid) {
+  const live = state.data['price-' + netuid]?.data;
+  const chain = overviewOf(netuid)?.chain;
+  const snapshot = chain?.price ? { spotPrice: chain.price, capturedAt: state.data.overview?.checkedAt, block: chain.block } : null;
+  const quote = [live, snapshot].filter(item => item && Number.isFinite(item.spotPrice) && item.spotPrice > 0 && Number.isFinite(Date.parse(item.capturedAt)))
+    .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))[0];
+  if (!quote) return null;
+  return { ...quote, current: quote === live && !state.errors['price-' + netuid] && Date.now() - Date.parse(quote.capturedAt) <= LIVE_QUOTE_MAX_AGE_MS };
+}
+
+function taoValue(alpha, quote) { return Number.isFinite(alpha) && quote ? alpha * quote.spotPrice : null; }
+
+function roles(netuid, row) {
+  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || overviewOf(netuid)?.chain?.ownerHotkey;
+  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
+  return row.hotkey && row.hotkey === owner ? ['Owner', role] : [role];
+}
+
+function chainStatus(row) { return row.active === true ? 'Active' : row.active === false ? 'Inactive' : 'Unknown'; }
+
+function weightsFor(netuid) { return netuid === 80 ? state.data['sn80-weights']?.data || {} : null; }
+
+function filtered(netuid) {
+  const search = document.getElementById('uid-search')?.value.trim().toLowerCase() || '';
+  const role = document.getElementById('role')?.value || '';
+  const status = document.getElementById('chain-status')?.value || '';
+  const positive = document.getElementById('positive')?.checked;
+  const watched = document.getElementById('watch-only')?.checked;
+  return neurons(netuid).filter(row => {
+    const matches = !search || (/^#?\d+$/.test(search) ? row.uid === Number(search.replace(/^#/, '')) :
+      [row.hotkey, row.coldkey].some(key => key?.toLowerCase().includes(search)));
+    return matches && (!role || roles(netuid, row).includes(role)) && (!status || chainStatus(row) === status) &&
+      (!positive || row.emission_tao > 0) && (!watched || state.watch.has(row.hotkey) || state.watch.has(row.coldkey));
+  }).sort((a, b) => (b.emission_tao ?? -1) - (a.emission_tao ?? -1) || a.uid - b.uid);
+}
+
+function byColdkey(netuid, rows) {
+  const weights = weightsFor(netuid);
+  const groups = new Map();
+  for (const row of rows) {
+    const key = row.coldkey || 'unknown-' + row.uid;
+    if (!groups.has(key)) groups.set(key, { coldkey: row.coldkey, rows: [], emission: null, weight: null });
+    const group = groups.get(key);
+    group.rows.push(row);
+    if (Number.isFinite(row.emission_tao)) group.emission = (group.emission || 0) + row.emission_tao;
+    if (weights && Number.isFinite(weights[row.hotkey])) group.weight = (group.weight || 0) + weights[row.hotkey];
+  }
+  return [...groups.values()].sort((a, b) => (b.emission ?? -1) - (a.emission ?? -1));
+}
+
+function star(key) {
+  if (!key) return '';
+  const watched = state.watch.has(key);
+  return '<button class="icon-button star" type="button" data-watch="' + escape(key) + '" aria-pressed="' + watched +
+    '" aria-label="' + (watched ? 'Unwatch ' : 'Watch ') + escape(key) + '">' + icon('star') + '</button>';
+}
+
+function spotNote(netuid) {
+  const quote = spotQuote(netuid);
+  if (!quote) return '<div class="table-note">' + (state.errors['price-' + netuid] ? 'The spot price is unavailable.' : 'Loading the spot price…') + '</div>';
+  return '<div class="table-note"><strong>1 α ≈ ' + spotFormat.format(quote.spotPrice) + ' TAO</strong> · ' +
+    (quote.current ? 'Finalized Finney spot price' : 'Last known spot price') + (Number.isSafeInteger(quote.block) ? ' · Block #' + number.format(quote.block) : '') +
+    ' · ' + escape(quoteDateFormat.format(new Date(quote.capturedAt))) + '. TAO estimates use this quote before swap fees and price impact.</div>';
+}
+
+function ownerNote(netuid) {
+  const owner = state.data['owner-cut-' + netuid]?.data;
+  if (!owner) return '';
+  const estimate = taoValue(owner.accruedAlpha, spotQuote(netuid));
+  return '<div class="table-note"><strong>Subnet owner allocation</strong> · ' + pct(owner.rate) + ' · estimated ' + escape(owner.days) + '-day accrual of ' +
+    amt(owner.accruedAlpha) + ' α' + (estimate === null ? '' : ' ≈ ' + amt(estimate) + ' TAO') + ' · owner coldkey ' + keyCell(owner.coldkey) + '</div>';
+}
+
+function minersMount(body, netuid) {
+  body.innerHTML = '<div class="table-controls"><div class="switcher" id="emission-tabs"></div>' +
+    '<label class="search"><span>' + icon('search') + '</span><input type="search" id="uid-search" placeholder="Search UID, coldkey, or hotkey" aria-label="Search UID, coldkey, or hotkey"></label>' +
+    '<label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Owner</option><option>Burn</option></select></label>' +
+    '<label class="select"><span class="sr-only">Chain status</span><select id="chain-status"><option value="">All chain statuses</option><option>Active</option><option>Inactive</option></select></label>' +
+    '<label class="check"><input type="checkbox" id="positive"> Emission only</label><label class="check"><input type="checkbox" id="watch-only"> Watched only</label>' +
+    '<button class="button push-right" type="button" id="csv">' + icon('download') + 'Export CSV</button></div><div id="emission-results"></div>';
+  for (const id of ['uid-search', 'role', 'chain-status', 'positive', 'watch-only']) {
+    body.querySelector('#' + id).addEventListener('input', () => { ui.page = 1; minersUpdate(netuid); });
+  }
+  body.querySelector('#csv').addEventListener('click', () => exportCsv(netuid));
+}
+
+function minersUpdate(netuid) {
+  document.getElementById('emission-tabs').innerHTML = switcher([['uid', 'By UID'], ['coldkey', 'By coldkey']], ui.emission, 'emission');
+  const results = document.getElementById('emission-results');
+  const graph = state.data['metagraph-' + netuid]?.data;
+  document.getElementById('csv').disabled = !graph;
+  if (!graph) { results.innerHTML = unavailable('metagraph-' + netuid, 'Loading the metagraph…'); return; }
+  const quote = spotQuote(netuid);
+  const weights = weightsFor(netuid);
+  const rows = ui.emission === 'coldkey' ? byColdkey(netuid, filtered(netuid)) : filtered(netuid);
+  const size = 20;
+  ui.page = Math.max(1, Math.min(ui.page, Math.ceil(rows.length / size)));
+  const start = (ui.page - 1) * size;
+  const visible = rows.slice(start, start + size);
+  const weightHeader = weights ? [['Backend weight']] : [];
+  const output = ui.emission === 'coldkey'
+    ? table(['Coldkey', 'UIDs', 'Role', 'Chain status', ['Emission (α)'], ['Est. TAO'], ...weightHeader, 'Watch'], visible.map(row => [
+        keyCell(row.coldkey), '<span class="mono">' + row.rows.map(item => '#' + item.uid).join(', ') + '</span>',
+        badges(row.rows.flatMap(item => roles(netuid, item))), badges(row.rows.map(chainStatus)),
+        [amt(row.emission)], [amt(taoValue(row.emission, quote))], ...(weights ? [[pct(row.weight)]] : []), star(row.coldkey),
+      ]))
+    : table(['UID', 'Role', 'Chain status', 'Coldkey', 'Hotkey', ['Emission (α)'], ['Est. TAO'], ...weightHeader, 'Watch'], visible.map(row => [
+        '<strong>#' + row.uid + '</strong>', badges(roles(netuid, row)), badge(chainStatus(row)), keyCell(row.coldkey), keyCell(row.hotkey),
+        [amt(row.emission_tao)], [amt(taoValue(row.emission_tao, quote))], ...(weights ? [[pct(weights[row.hotkey])]] : []), star(row.hotkey),
+      ]));
+  results.innerHTML = note('metagraph-' + netuid) + (document.getElementById('role').value === 'Owner' ? ownerNote(netuid) : '') + spotNote(netuid) +
+    '<div class="table-note">Block #' + number.format(graph.block_number) + ' · ' + escape(date(graph.captured_at)) +
+    ' · Last-epoch emission. Chain status reflects weight-setting activity; a miner can earn while inactive.' +
+    (weights ? ' Backend weights are OpenRoboto’s validator recommendations.' : '') + '</div>' +
+    (rows.length ? output + pager('uid-page', (start + 1) + '–' + (start + visible.length) + ' of ' + rows.length, start > 0, start + size < rows.length) : empty('No matching entries.'));
+}
+
+function exportCsv(netuid) {
+  const quote = spotQuote(netuid);
+  const weights = weightsFor(netuid) || {};
+  const rows = filtered(netuid);
+  const price = alpha => [taoValue(alpha, quote), quote?.spotPrice, quote?.block, quote?.capturedAt];
+  const priceColumns = ['estimated_tao', 'spot_tao_per_alpha', 'spot_block', 'spot_timestamp'];
+  const body = ui.emission === 'coldkey'
+    ? [['coldkey', 'uids', 'roles', 'chain_status', 'emission_alpha', ...priceColumns, 'backend_weight'],
+        ...byColdkey(netuid, rows).map(row => [row.coldkey, row.rows.map(item => item.uid).join(' '),
+          [...new Set(row.rows.flatMap(item => roles(netuid, item)))].join(' / '), [...new Set(row.rows.map(chainStatus))].join(' / '),
+          row.emission, ...price(row.emission), row.weight])]
+    : [['uid', 'role', 'chain_status', 'coldkey', 'hotkey', 'emission_alpha', ...priceColumns, 'backend_weight'],
+        ...rows.map(row => [row.uid, roles(netuid, row).join(' / '), chainStatus(row), row.coldkey, row.hotkey, row.emission_tao, ...price(row.emission_tao), weights[row.hotkey]])];
+  const text = body.map(row => row.map(value => '"' + String(value ?? '').replaceAll('"', '""') + '"').join(',')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = 'sn' + netuid + '-' + ui.emission + '-block-' + state.data['metagraph-' + netuid].data.block_number + '.csv';
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ---- Competitions ----
+
+function competitionsBody(netuid) {
+  const subnet = overviewOf(netuid);
+  if (!subnet) return unavailable('overview', 'Loading competitions…');
+  const chain = subnet.chain || {};
+  const sources = table(['Source', 'Status', ['Latency'], 'Detail'], subnet.health.map(source => [
+    escape(source.name), badge(source.ok ? 'Responding' : 'Failing'), [source.latencyMs == null ? '—' : number.format(source.latencyMs) + ' ms'],
+    escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
+  ]));
+  const operators = chain.topOperators?.length ? table(['Coldkey', 'UIDs', ['Emission (α)'], ['Share of miner emission']], chain.topOperators.map(row => [
+    keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [share(row.share)],
+  ])) : empty('No miner earned emission in the last epoch.');
+  return (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
+    (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
+    (subnet.competitions.length ? subnet.competitions.map(competitionBlock).join('') : empty('This subnet lists no competitions right now.')) +
+    '<h3 class="split-heading">Top operators</h3><div class="table-note">Miner emission summed per coldkey from the last epoch: one operator often runs several UIDs. ' +
+    'The full list is under Miners & emissions.</div>' + operators + '<h3 class="split-heading">Sources</h3>' + sources;
+}
+
+// ---- GitHub ----
+
+const GIT_KINDS = [['all', 'All'], ['commits', 'Commits'], ['releases', 'Releases'], ['pulls', 'Pull requests'], ['issues', 'Issues']];
+
+function githubBody(meta) {
+  const key = 'github-' + meta.github;
+  const feed = state.data[key];
+  if (!feed) return unavailable(key, 'Loading GitHub activity…');
+  const repos = feed.repos || [];
+  const rows = (feed.data || []).filter(row => (!ui.repo || row.repo === ui.repo) && (ui.kind === 'all' || row.kind === ui.kind));
+  const size = 25;
+  ui.gitPage = Math.max(1, Math.min(ui.gitPage, Math.ceil(rows.length / size)));
+  const start = (ui.gitPage - 1) * size;
+  const style = { commits: ['commit', 'violet'], pulls: ['git', 'mint'], issues: ['task', 'amber'], releases: ['layers', 'mint'] };
+  const list = rows.length ? '<ul class="activity-list">' + rows.slice(start, start + size).map(row => {
+    const [symbol, color] = style[row.kind] || ['git', 'violet'];
+    const label = ({ pulls: 'Pull request', issues: 'Issue', releases: row.prerelease ? 'Pre-release' : 'Release' })[row.kind];
+    return '<li><span class="row-icon" data-color="' + color + '">' + icon(symbol) + '</span><div>' + link(row.url, row.title) +
+      '<small class="activity-meta">' + escape([row.repo, row.sha?.slice(0, 8) || (row.number ? '#' + row.number : row.tag), row.author].filter(Boolean).join(' · ')) +
+      '</small></div><div class="activity-tail">' + (label ? badge(label) : '') + (row.state ? ' ' + badge(row.state) : '') + '<small>' + when(row.date) + '</small></div></li>';
+  }).join('') + '</ul>' : empty('No activity in this view.');
+  return note(key) + '<div class="table-controls"><label class="select"><span class="control-label">Repository</span><select id="git-repo"><option value="">All repositories</option>' +
+    repos.filter(repo => !repo.archived).map(repo => '<option' + (repo.name === ui.repo ? ' selected' : '') + ' value="' + escape(repo.name) + '">' + escape(repo.name) +
+      (repo.watched ? '' : ' (quiet)') + '</option>').join('') + '</select></label><div class="switcher">' + switcher(GIT_KINDS, ui.kind, 'git-kind') + '</div></div>' +
+    '<div class="table-note">' + repos.length + ' public repositories · commits and releases from the ' + repos.filter(repo => repo.watched).length +
+    ' most recently active (pushed in the last ' + (feed.activeDays || 30) + ' days, and always the three latest) · issues and pull requests across the organisation · checked ' +
+    escape(relative(feed.checkedAt)) + '.' + (feed.incomplete ? ' Some repositories could not be read this time.' : '') + '</div>' + list +
+    (rows.length > size ? pager('git-page', (start + 1) + '–' + Math.min(rows.length, start + size) + ' of ' + rows.length, start > 0, start + size < rows.length) : '');
+}
+
+// ---- Announcements ----
+
+function discordBody(netuid) {
+  const feed = state.data.discord;
+  if (!feed) return unavailable('discord', 'Loading announcements…');
+  const entry = feed.data?.[netuid];
+  if (!entry) return empty(feed.note || 'Announcements are not available for this subnet yet.');
+  // Owners answer a lot of questions; top-level posts are where announcements live, so they are the default.
+  const posts = (entry.posts || []).filter(post => ui.posts === 'all' || (ui.posts === 'important' ? post.important : !post.reply && !post.thread));
+  const stats = entry.stats;
+  return note('discord') + '<div class="table-controls"><div class="switcher">' +
+    switcher([['top', 'Top-level posts'], ['important', 'Important'], ['all', 'All team posts']], ui.posts, 'post-filter') + '</div>' +
+    (entry.channel ? link(entry.channel.url, 'Open #' + entry.channel.name + ' ↗', 'button push-right') : '') + '</div>' +
+    '<div class="table-note">Posts by members with the Owner or Subnet role in the subnet’s channel and its threads, last ' + (stats?.windowDays || 30) + ' days. ' +
+    'Important means a top-level post with several action words (release, deadline, season, scoring…); those are also sent as alerts.' +
+    (stats ? ' Channel: ' + number.format(stats.messages24h) + ' messages in 24 h' + (stats.lastMessageAt ? ', last ' + escape(relative(stats.lastMessageAt)) : '') + ', ' + stats.teamMembers + ' team members posting.' : '') + '</div>' +
+    (posts.length ? '<ul class="post-list">' + posts.map(post => '<li class="' + (post.important ? 'important' : '') + '"><div class="post-head"><strong>' + escape(post.author) + '</strong>' +
+      (post.role ? badge(post.role) : '') + (post.important ? badge('Important') : '') + (post.thread ? '<span class="post-thread">in ' + escape(post.thread) + '</span>' : post.reply ? '<span class="post-thread">reply</span>' : '') +
+      '<span class="post-time">' + when(post.at) + '</span></div><p class="post-text" title="' + escape(post.text) + '">' + escape(post.text) + '</p>' +
+      (post.url ? link(post.url, 'Open in Discord ↗', 'detail-link') : '') + '</li>').join('') + '</ul>' : empty('No team posts in this view.'));
+}
+
+// ---- Page ----
+
+function header(meta) {
+  const subnet = overviewOf(meta.netuid);
+  const chain = subnet?.chain || {};
+  const facts = [
+    ['Alpha price', Number.isFinite(chain.price) ? spotFormat.format(chain.price) + ' τ' : '—', '1 d ' + signedShare(chain.priceChange1d) + ' · 7 d ' + signedShare(chain.priceChange7d)],
+    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool' : ''],
+    ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
+    ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.miners ?? '—'), (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators'],
+  ];
+  return (subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
+    (subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
+    '<div class="detail-facts">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>';
+}
+
+export const subnetView = {
+  title(route) { const meta = subnetByNetuid(route.netuid); return meta ? 'SN' + meta.netuid + ' · ' + meta.name : 'Subnet'; },
+  load(load, route, force) {
+    const netuid = route.netuid;
+    const meta = subnetByNetuid(netuid);
+    load('overview', '/api/overview', force);
+    if (route.section === 'miners') {
+      load('metagraph-' + netuid, '/api/metagraph?netuid=' + netuid, force);
+      load('price-' + netuid, '/api/price?netuid=' + netuid, force);
+      load('owner-cut-' + netuid, '/api/owner-cut?netuid=' + netuid, force);
+      if (netuid === 80) load('sn80-weights', '/api/sn80/weights', force);
+    }
+    if (route.section === 'github') load('github-' + meta.github, '/api/github?org=' + encodeURIComponent(meta.github), force);
+    if (route.section === 'discord') load('discord', '/api/discord', force);
+    EXTRAS[netuid]?.load?.(load, route, force);
+  },
+  mount(root, route) {
+    const meta = subnetByNetuid(route.netuid);
+    reset(meta.netuid);
+    const tabs = [...SECTIONS, ...(meta.extras || [])];
+    root.innerHTML = '<div class="view-heading subnet-heading"><div><span class="subnet-id large">SN' + meta.netuid + '</span><h1>' + escape(meta.name) + '</h1></div>' +
+      '<p>' + escape(meta.focus) + '</p><div class="panel-actions">' + link(meta.site, 'Official site ↗', 'button') +
+      link('https://github.com/' + meta.github, 'GitHub ↗', 'button') + link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></div>' +
+      '<div class="table-note freshness" id="freshness"></div><div id="subnet-facts"></div>' +
+      '<nav class="tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
+        (id === route.section ? ' aria-current="page"' : '') + '>' + escape(label) + '</a>').join('') + '</nav>' +
+      '<section class="panel" id="section-body"></section>';
+    const body = root.querySelector('#section-body');
+    if (route.section === 'miners') minersMount(body, meta.netuid);
+    if (EXTRAS[meta.netuid]?.sections[route.section]) EXTRAS[meta.netuid].sections[route.section].mount?.(body, route);
+    root.addEventListener('change', event => {
+      if (event.target.id === 'git-repo') { ui.repo = event.target.value; ui.gitPage = 1; this.update(route); }
+    });
+    root.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (!button) return;
+      const { emission, uidPage, gitKind, gitPage, watch, postFilter } = button.dataset;
+      if (postFilter) { ui.posts = postFilter; this.update(route); }
+      if (emission) { ui.emission = emission; ui.page = 1; minersUpdate(meta.netuid); }
+      if (uidPage) { ui.page += Number(uidPage); minersUpdate(meta.netuid); }
+      if (gitKind) { ui.kind = gitKind; ui.gitPage = 1; this.update(route); }
+      if (gitPage) { ui.gitPage += Number(gitPage); this.update(route); }
+      if (watch) {
+        if (state.watch.has(watch)) state.watch.delete(watch); else state.watch.add(watch);
+        saveWatchlist();
+        minersUpdate(meta.netuid);
+      }
+    });
+  },
+  update(route) {
+    const meta = subnetByNetuid(route.netuid);
+    document.getElementById('freshness').innerHTML = freshness();
+    document.getElementById('subnet-facts').innerHTML = header(meta);
+    const body = document.getElementById('section-body');
+    const extra = EXTRAS[meta.netuid]?.sections[route.section];
+    if (extra) extra.update(body, route);
+    else if (route.section === 'miners') minersUpdate(meta.netuid);
+    else if (route.section === 'github') body.innerHTML = githubBody(meta);
+    else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);
+    else body.innerHTML = competitionsBody(meta.netuid);
+  },
+};

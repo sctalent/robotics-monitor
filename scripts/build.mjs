@@ -1,18 +1,8 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+// Builds the local server bundle (dist/server/index.js) used by the dev server and the Pages build.
+import { mkdir, writeFile } from 'node:fs/promises';
+import { publicAssets, serverSource } from './bundle.mjs';
 
-const assets = {};
-for (const [name, type] of [
-  ['index.html', 'text/html'],
-  ['styles.css', 'text/css'],
-  ['app.js', 'text/javascript'],
-  ['github-watch.js', 'text/javascript'],
-  ['sw.js', 'text/javascript'],
-]) {
-  const path = name === 'index.html' ? '/' : '/' + name;
-  assets[path] = { type: type + '; charset=utf-8', body: await readFile(new URL('../public/' + name, import.meta.url), 'utf8') };
-}
+const assets = await publicAssets();
 await mkdir(new URL('../dist/server/', import.meta.url), { recursive: true });
-const worker = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
-const robotics = await readFile(new URL('../robotics.js', import.meta.url), 'utf8');
 await writeFile(new URL('../dist/server/index.js', import.meta.url),
-  'const assets = ' + JSON.stringify(assets) + ';\n' + assets['/github-watch.js'].body + '\n' + robotics + '\n' + worker);
+  'const assets = ' + JSON.stringify(assets) + ';\n' + await serverSource());

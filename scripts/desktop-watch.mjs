@@ -1,16 +1,17 @@
+// Linux desktop alerts without a browser tab: reads the published event log once and shows new alerts
+// with notify-send. A systemd user timer runs it every few minutes.
 import { execFile } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { alertIdentity } from '../public/github-watch.js';
 
 const run = promisify(execFile);
-const dashboard = 'https://sctalent.github.io/openroboto-monitor/#github';
-const feed = new URL(process.env.SN80_DESKTOP_FEED || 'https://sctalent.github.io/openroboto-monitor/api-data/github-watch.json');
-const storage = process.env.SN80_DESKTOP_STATE_DIR ||
-  join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'openroboto-monitor');
-const filename = join(storage, 'github-alerts.json');
+const site = process.env.MONITOR_PAGES_URL || 'https://sctalent.github.io/robotics-monitor/';
+const feed = new URL(process.env.MONITOR_DESKTOP_FEED || new URL('api-data/events.json', site).href);
+const storage = process.env.MONITOR_DESKTOP_STATE_DIR ||
+  join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'robotics-monitor');
+const filename = join(storage, 'desktop-alerts.json');
 
 async function readState() {
   try { return JSON.parse(await readFile(filename, 'utf8')); }
@@ -27,32 +28,24 @@ async function recordState(state) {
   await rename(pending, filename);
 }
 
-feed.searchParams.set('refresh', String(Math.floor(Date.now() / 300_000)));
+feed.searchParams.set('refresh', String(Math.floor(Date.now() / 60_000)));
 const response = await fetch(feed, { signal: AbortSignal.timeout(15000), cache: 'no-cache' });
-if (!response.ok) throw new Error('Public GitHub snapshot returned HTTP ' + response.status);
-const snapshot = await response.json();
-if (!Array.isArray(snapshot.data)) throw new Error('Unexpected public GitHub snapshot');
-if (snapshot.stale || !snapshot.data.length || Date.now() - Date.parse(snapshot.checkedAt) > 30 * 60_000) {
-  console.log('The published GitHub snapshot is delayed. Keeping the last alert baseline.');
-  process.exit(0);
-}
+if (!response.ok) throw new Error('The published event log returned HTTP ' + response.status);
+const log = await response.json();
+if (!Array.isArray(log.data)) throw new Error('Unexpected event log');
 
 const prior = await readState();
-const watchSince = prior?.watchSince || Date.now();
 const seen = new Set(prior?.seen || []);
-const updates = snapshot.data.filter(row => prior && Date.parse(row.date) >= watchSince && !seen.has(alertIdentity(row)));
-updates.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+// The first check only records what is already there, so old alerts are not shown.
+const updates = prior ? log.data.filter(event => event.severity === 'alert' && !seen.has(event.id)) : [];
 if (updates.length) {
-  const count = updates.length;
-  const title = count === 1 ? 'New OpenRoboto GitHub update' : count + ' OpenRoboto GitHub updates';
-  const body = updates.slice(0, 3).map(row => row.repo + ' · ' + row.title).join('\n') + '\n' + dashboard;
+  const title = updates.length === 1 ? 'Robotics subnets alert' : updates.length + ' robotics subnets alerts';
+  const body = updates.slice(0, 4).map(event => (event.netuid ? 'SN' + event.netuid + ' · ' : '') + event.title).join('\n') + '\n' + site + '#events';
   const safeBody = body.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-  await run(process.env.SN80_NOTIFY_COMMAND || 'notify-send', [
-    '--app-name=OpenRoboto Monitor', '--urgency=normal', title, safeBody,
-  ]);
-  console.log('Displayed ' + count + ' new GitHub updates.');
+  await run(process.env.MONITOR_NOTIFY_COMMAND || 'notify-send', ['--app-name=Robotics Monitor', '--urgency=normal', title, safeBody]);
+  console.log('Displayed ' + updates.length + ' new alerts.');
 } else {
-  console.log(prior ? 'No new OpenRoboto GitHub updates.' : 'Established the desktop alert baseline.');
+  console.log(prior ? 'No new alerts.' : 'Established the desktop alert baseline.');
 }
-for (const row of snapshot.data) seen.add(alertIdentity(row));
-await recordState({ watchSince, seen: [...seen].slice(-3000) });
+for (const event of log.data) seen.add(event.id);
+await recordState({ seen: [...seen].slice(-3000) });
