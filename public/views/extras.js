@@ -2,6 +2,7 @@
 // every season with its leaderboard, the full submission history, and settlement payouts.
 import { load as loadFeed, note, state, unavailable } from '../lib/store.js';
 import { amt, badge, date, empty, escape, icon, keyCell, link, number, pager, pct, table, toAlpha } from '../lib/ui.js';
+import { identityFor, roleBadge } from './common.js';
 
 const OP = 'https://openroboto.ai/';
 const TRACKS = [
@@ -55,16 +56,23 @@ function seasonTable(track, info) {
   }
   const records = info.data?.rows || [];
   if (!records.length) return empty('No published scores in this season.');
-  return table(['Rank', 'Submission UID', 'Hotkey', track === 'sim' ? 'Model' : 'Qualification', ['Score']], records.map(row => [
-    row.rank ?? '—', row.uid ?? row.miner_uid ?? '—', keyCell(row.hotkey || row.miner?.hotkey),
+  return table(['Rank', 'Submission UID', 'Current UID', 'Role', 'Hotkey', 'Coldkey', track === 'sim' ? 'Model' : 'Qualification', ['Score']], records.map(row => {
+    const hotkey = row.hotkey || row.miner?.hotkey;
+    const who = identityFor(80, hotkey);
+    return [
+    row.rank ?? '—', row.uid ?? row.miner_uid ?? '—', who?.uid == null ? '—' : '<strong>#' + who.uid + '</strong>', who ? roleBadge(who.roles) : '—',
+    keyCell(hotkey), keyCell(who?.coldkey),
     track === 'sim' ? escape(row.model?.name || '—') : row.qualified ? badge('Qualified') : '—',
     [track === 'sim' ? pct(row.score?.mean) : row.total_score == null ? '—' : row.total_score + ' / ' + row.planned],
-  ]));
+  ];
+  }));
 }
 
 const seasons = {
   load(load, route, force) {
     if (route.param && TRACKS.some(item => item.id === route.param)) { if (ui.track !== route.param) ui.season = null; ui.track = route.param; }
+    load('metagraph-80', '/api/metagraph?netuid=80', force);
+    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-tracks', '/api/sn80/tracks', force).then(() => {
       const [track, season] = currentTrack();
       if (season && ['sim', 'real', 'task'].includes(track.id)) {
@@ -125,6 +133,7 @@ const submissions = {
   load(load, route, force) {
     ui.submissionSeason = /^\d+$/.test(route.param || '') ? route.param : '';
     load('metagraph-80', '/api/metagraph?netuid=80', force);
+    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-tracks', '/api/sn80/tracks', force).then(() => loadSubmissions(force));
   },
   mount(body) {
@@ -166,10 +175,11 @@ const submissions = {
       available.length + ' of ' + selected.length + ' seasons loaded';
     body.querySelector('#submission-results').innerHTML = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. Private egocentric uploads are listed in ' +
       link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>' +
-      (visible.length ? table(['Season', 'Submission UID', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score'], 'Submitted'], visible.map(row => {
+      (visible.length ? table(['Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score'], 'Submitted'], visible.map(row => {
         const task = row.taskId ? link('https://api.openroboto.ai/api/v1/submissions/' + encodeURIComponent(row.taskId), row.taskId.slice(0, 8) + '…', 'detail-link mono') : '';
         const model = row.model ? link('https://huggingface.co/' + row.model.split('/').map(encodeURIComponent).join('/'), row.model, 'detail-link') : '';
-        return [escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', keyCell(row.hotkey), keyCell(row.coldkey),
+        const who = identityFor(80, row.hotkey);
+        return [escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey),
           (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
           (row.status ? badge(row.status, statusLabel(row.status)) : '—') + (row.rejection ? '<small class="detail-label submission-reason" title="' + escape(row.rejection) + '">' + escape(row.rejection) + '</small>' : ''),
           [amt(row.score)], date(row.submittedAt || row.updatedAt)];
@@ -189,6 +199,7 @@ const HISTORICAL_POOLS = [
 const payouts = {
   load(load, route, force) {
     load('metagraph-80', '/api/metagraph?netuid=80', force);
+    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-settlements', '/api/sn80/settlements', force).then(feed => Promise.all((feed?.data || []).map(pool =>
       load('sn80-settlement-' + pool.competition_id, '/api/sn80/settlement?id=' + pool.competition_id, force))));
   },
@@ -207,9 +218,9 @@ const payouts = {
         if (new Date(transfer.observedAt) > new Date(group.observedAt)) Object.assign(group, transfer);
       }
     }
-    const senders = groups.size ? table(['Current UID', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], 'Latest verified transfer'], [...groups.values()].map(group => {
+    const senders = groups.size ? table(['Current UID', 'Role', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], 'Latest verified transfer'], [...groups.values()].map(group => {
       const row = current(group.hotkey);
-      return [row ? '<strong>#' + row.uid + '</strong>' : 'Unregistered', keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)],
+      return [row ? '<strong>#' + row.uid + '</strong>' : '—', roleBadge(identityFor(80, group.hotkey)?.roles), keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)],
         link('https://api.metagraph.sh/api/v1/extrinsics/' + group.hash, amt(group.amount) + ' α ↗', 'detail-link') +
         '<small class="detail-label">' + date(group.observedAt) + ' · Seasons ' + [...group.pools].join(', ') + '</small>'];
     })) : empty('Checking settlement transfers against chain records…');
@@ -223,8 +234,8 @@ const payouts = {
       pools.map(pool => {
         const key = 'sn80-settlement-' + pool.competition_id;
         const plans = state.data[key]?.data?.plans || [];
-        const results = plans.length ? table(['Recipient UID', 'Recipient coldkey', 'Plan', 'Status', ['Paid (α)'], ['Remaining (α)']], plans.map(plan => [
-          current(plan.recipient_hotkey) ? '#' + current(plan.recipient_hotkey).uid : '—', keyCell(plan.recipient_coldkey),
+        const results = plans.length ? table(['Recipient UID', 'Role', 'Recipient coldkey', 'Plan', 'Status', ['Paid (α)'], ['Remaining (α)']], plans.map(plan => [
+          current(plan.recipient_hotkey) ? '#' + current(plan.recipient_hotkey).uid : '—', roleBadge(identityFor(80, plan.recipient_hotkey)?.roles), keyCell(plan.recipient_coldkey),
           escape(({ champion_120d: 'Champion · 120 days', qualified_30d: 'Qualified · 30 days' })[plan.kind] || plan.kind), badge(plan.status),
           [amt(toAlpha(plan.paid_rao))], [amt(toAlpha(plan.remaining_rao))],
         ])) : unavailable(key, state.data[key] ? 'No payout plans are listed for this season.' : 'Loading payout plans…');

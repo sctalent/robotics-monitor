@@ -39,7 +39,7 @@ async function readOverview() {
     return {
       netuid: subnet.netuid, name: economy?.name || subnet.name,
       chain: chainSummary(economy, graph.value),
-      competitions: identify(detail.value?.competitions || [], graph.value),
+      competitions: identify(detail.value?.competitions || [], graph.value, economy?.owner_hotkey),
       note: detail.value?.note || NO_COMPETITIONS[subnet.netuid] || null,
       health: [economics.health, graph.health, detail.health],
     };

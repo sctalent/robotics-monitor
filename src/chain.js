@@ -107,12 +107,24 @@ function chainSummary(economy, graph) {
   };
 }
 
-// Fill in the UID and coldkey of champions and leaders that a source lists by hotkey only.
-function identify(competitions, graph) {
-  const byHotkey = new Map((graph?.neurons || []).map(row => [row.hotkey, row]));
+// The on-chain role of a metagraph row. The owner hotkey can also hold a validator permit.
+function roleOf(row, ownerHotkey) {
+  if (!row) return ['Unregistered'];
+  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
+  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', role] : [role];
+}
+
+// Give every champion and leader its current UID, coldkey and role from the metagraph.
+// Sources list entrants by hotkey, by UID or both; the hotkey wins when both are given.
+function identify(competitions, graph, ownerHotkey) {
+  if (!graph?.neurons?.length) return competitions;
+  const byHotkey = new Map(graph.neurons.map(row => [row.hotkey, row]));
+  const byUid = new Map(graph.neurons.map(row => [row.uid, row]));
   const fill = entry => {
-    const row = entry?.hotkey && byHotkey.get(entry.hotkey);
-    return row ? { ...entry, uid: entry.uid ?? row.uid, coldkey: entry.coldkey || row.coldkey } : entry;
+    if (!entry) return entry;
+    const row = entry.hotkey ? byHotkey.get(entry.hotkey) : entry.uid != null ? byUid.get(Number(entry.uid)) : null;
+    if (!row) return entry.hotkey ? { ...entry, role: ['Unregistered'] } : entry;
+    return { ...entry, uid: row.uid, hotkey: entry.hotkey || row.hotkey, coldkey: row.coldkey, role: roleOf(row, ownerHotkey) };
   };
-  return competitions.map(item => ({ ...item, champion: item.champion && fill(item.champion), leaders: (item.leaders || []).map(fill) }));
+  return competitions.map(item => ({ ...item, champion: fill(item.champion), leaders: (item.leaders || []).map(fill) }));
 }

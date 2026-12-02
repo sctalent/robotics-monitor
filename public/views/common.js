@@ -1,5 +1,27 @@
 // Pieces shared by the overview, the events page and the subnet pages.
+import { overviewOf, state } from '../lib/store.js';
 import { badge, date, empty, escape, keyCell, link, relative, score, short, table, when } from '../lib/ui.js';
+
+// The on-chain role of a metagraph row: the owner hotkey can also hold a validator permit.
+export function rolesOf(row, ownerHotkey) {
+  if (!row) return ['Unregistered'];
+  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
+  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', role] : [role];
+}
+
+export function roleBadge(role) {
+  if (!role) return '—';
+  return '<div class="badge-list">' + [].concat(role).map(item => badge(item)).join('') + '</div>';
+}
+
+// Current UID, coldkey and roles of a hotkey on a subnet, from its loaded metagraph (for live tables in the page).
+export function identityFor(netuid, hotkey) {
+  const neurons = state.data['metagraph-' + netuid]?.data?.neurons;
+  if (!neurons || !hotkey) return null;
+  const row = neurons.find(item => item.hotkey === hotkey);
+  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || overviewOf(netuid)?.chain?.ownerHotkey;
+  return { uid: row?.uid ?? null, coldkey: row?.coldkey || null, roles: rolesOf(row, owner) };
+}
 
 export function nextStep(competition) {
   return (competition.schedule || []).filter(step => Date.parse(step.at) > Date.now())
@@ -56,15 +78,19 @@ export function competitionBlock(competition) {
     ? '<details class="schedule-details"><summary>Ended ' + date(schedule.at(-1).at) + ' · ' + escape(relative(schedule.at(-1).at)) +
       ' · show timeline</summary><ul class="schedule-list">' + steps + '</ul></details>'
     : '<ul class="schedule-list">' + steps + '</ul>';
-  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Hotkey', ['Score'], 'Detail'], competition.leaders.map(row => [
-    row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', keyCell(row.hotkey), [score(row.score)], escape(row.detail || ''),
+  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Role', 'Hotkey', 'Coldkey', ['Score'], 'Detail'], competition.leaders.map(row => [
+    row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', roleBadge(row.role),
+    keyCell(row.hotkey), keyCell(row.coldkey), [score(row.score)], escape(row.detail || ''),
   ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
+  const champion = competition.champion;
   // Sources often keep the status "active" through every stage, so it is shown only when it says something else.
   const status = competition.status && competition.status !== competition.stage && competition.status !== 'active';
   return '<h3 class="split-heading">' + link(competition.url, competition.name) + ' ' + (competition.stage ? badge(competition.stage) : '') +
     (status ? ' ' + badge(competition.status) : '') + '</h3>' +
     '<div class="table-note">' + escape([competition.kind, competition.entries != null ? competition.entries + ' entries' : null].filter(Boolean).join(' · ')) +
-    (competition.champion ? ' · <strong>Champion ' + who(competition.champion) + '</strong> · score ' + score(competition.champion.score) +
-      (competition.champion.since ? ' · since ' + escape(competition.champion.since) : '') : '') +
-    (competition.note ? '<br>' + escape(competition.note) : '') + '</div>' + timeline + leaders;
+    (competition.note ? '<br>' + escape(competition.note) : '') + '</div>' +
+    (champion ? '<div class="champion-line"><strong>Champion ' + who(champion) + '</strong>' + roleBadge(champion.role) +
+      '<span>score ' + score(champion.score) + '</span>' + (champion.since ? '<span>since ' + escape(champion.since) + '</span>' : '') +
+      '<span class="champion-key">hotkey ' + keyCell(champion.hotkey) + '</span><span class="champion-key">coldkey ' + keyCell(champion.coldkey) + '</span></div>' : '') +
+    timeline + leaders;
 }
