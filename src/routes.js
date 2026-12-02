@@ -17,6 +17,7 @@ function apiRoute(url) {
     case '/api/economics': return known ? [60, () => readEconomics(netuid)] : null;
     case '/api/price': return known ? [30, () => readPrice(netuid)] : null;
     case '/api/owner-cut': return known ? [300, () => readOwnerCut(netuid)] : null;
+    case '/api/details': return known && subnetByNetuid(netuid).details ? [300, () => readDetails(netuid)] : null;
     case '/api/github': {
       const org = SUBNETS.find(subnet => subnet.github === params.get('org'))?.github;
       return org ? [600, () => readOrg(org)] : null;

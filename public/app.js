@@ -1,6 +1,6 @@
 // Router and refresh loop. Routes: #overview, #events, #sn/<netuid>/<section>/<param>.
 import { load, setRenderer, state } from './lib/store.js';
-import { SECTIONS, SUBNETS, subnetByNetuid } from './lib/subnets.js';
+import { SUBNETS, subnetByNetuid, tabsOf } from './lib/subnets.js';
 import { escape, icon } from './lib/ui.js';
 import { eventsView, notifyNewAlerts } from './views/events.js';
 import { overviewView } from './views/overview.js';
@@ -20,7 +20,7 @@ function parse() {
   }
   if (head === 'sn' && subnetByNetuid(rest[0])) {
     const meta = subnetByNetuid(rest[0]);
-    const sections = [...SECTIONS, ...(meta.extras || [])].map(([id]) => id);
+    const sections = tabsOf(meta).map(([id]) => id);
     return { page: 'subnet', netuid: meta.netuid, section: sections.includes(rest[1]) ? rest[1] : 'competitions', param: rest[2] || null };
   }
   return { page: head === 'events' ? 'events' : 'overview' };

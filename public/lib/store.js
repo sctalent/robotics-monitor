@@ -25,6 +25,7 @@ export function render() { renderer(); }
 const SNAPSHOTS = {
   '/api/overview': 'overview', '/api/events': 'events', '/api/discord': 'discord', '/api/sn80/weights': 'sn80-weights',
   ...Object.fromEntries(SUBNETS.map(subnet => ['/api/github?org=' + encodeURIComponent(subnet.github), githubSnapshotName(subnet.github)])),
+  ...Object.fromEntries(SUBNETS.filter(subnet => subnet.details).map(subnet => ['/api/details?netuid=' + subnet.netuid, 'details-' + subnet.netuid])),
 };
 
 let pagesApi;

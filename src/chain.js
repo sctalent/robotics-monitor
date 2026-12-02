@@ -123,7 +123,7 @@ function identify(competitions, graph, ownerHotkey) {
   const fill = entry => {
     if (!entry) return entry;
     const row = entry.hotkey ? byHotkey.get(entry.hotkey) : entry.uid != null ? byUid.get(Number(entry.uid)) : null;
-    if (!row) return entry.hotkey ? { ...entry, role: ['Unregistered'] } : entry;
+    if (!row) return entry.hotkey ? { ...entry, uid: null, role: ['Unregistered'] } : entry;
     return { ...entry, uid: row.uid, hotkey: entry.hotkey || row.hotkey, coldkey: row.coldkey, role: roleOf(row, ownerHotkey) };
   };
   return competitions.map(item => ({ ...item, champion: fill(item.champion), leaders: (item.leaders || []).map(fill) }));

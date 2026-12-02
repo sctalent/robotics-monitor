@@ -49,3 +49,72 @@ async function readAttune() {
   })));
   return { competitions, note: 'Vector is Attune’s policy competition; the subnet also pays other programs.' };
 }
+
+async function readAttuneDetails() {
+  const { data: skills } = await upstream(VECTOR + '/v1/skills', 'Attune');
+  const active = (Array.isArray(skills) ? skills : []).filter(skill => skill.active !== false);
+  const submissions = [], decisions = [], rounds = [], facts = [], contribution = [];
+  for (const skill of active) {
+    for (const leaf of skill.leaves || []) {
+      const base = VECTOR + '/v1/skills/' + encodeURIComponent(skill.id) + '/' + encodeURIComponent(leaf.kind);
+      const detail = await upstream(base, 'Attune').then(result => result.data, () => null);
+      const label = skill.name + ' · ' + leaf.name;
+      if (leaf.kind !== 'expert') {
+        const kpis = detail?.kpis || {};
+        facts.push([label, (kpis.solved_round ?? '—') + ' solved', (kpis.contributors_round ?? '—') + ' contributors · ' + (kpis.waiting ?? '—') + ' waiting · median ' + (kpis.median_time_s ?? '—') + ' s']);
+        for (const round of detail?.rounds || []) contribution.push({ leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, solved: round.solved, contributors: round.contributors });
+        continue;
+      }
+      // Submissions come in pages of up to 100.
+      for (let page = 1, pages = 1; page <= pages && page <= 10; page++) {
+        const result = await upstream(base + '/submissions?per=100&page=' + page, 'Attune').then(response => response.data, () => null);
+        if (!result) break;
+        pages = result.pages || 1;
+        for (const row of result.submissions || []) {
+          submissions.push({
+            leaf: label, id: row.id, round: row.round, hotkey: row.hotkey, uid: row.uid ?? null, status: row.status, reason: row.reason || '',
+            phase1: finite(row.phase1?.score), phase2: row.phase2 ? (row.phase2.passed ? 'passed' : row.phase2.done + '/' + row.phase2.total) : '',
+            final: finite(row.final_score), rankAt: row.rank_at ?? null, committed: row.committed_at, image: row.image,
+          });
+        }
+      }
+      for (const decision of detail?.decisions || []) {
+        for (const rank of decision.ranks || []) {
+          decisions.push({ leaf: label, round: decision.round, decided: decision.decided_at, rank: rank.rank, hotkey: rank.hotkey, score: finite(rank.score), share: finite(rank.share) });
+        }
+      }
+      for (const round of detail?.rounds || []) rounds.push({ leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, submissions: round.submissions, current: round.current ? 'Current' : '' });
+      const counts = detail?.counts || {};
+      facts.push([label + ' · bar', detail?.bar == null ? 'None yet' : String(detail.bar), 'margin ' + (detail?.margin ?? '—') + ' · ' + (detail?.scenes ?? '—') + ' scenes per evaluation']);
+      facts.push([label + ' · queue', (detail?.queue ?? '—') + ' queued', (detail?.evaluating ?? 0) + ' evaluating · ' + (counts.ranked ?? 0) + ' ranked · ' + (counts.disqualified ?? 0) + ' disqualified · ' + (counts.invalid ?? 0) + ' invalid']);
+      if (detail?.fee) facts.push([label + ' · fee', detail.fee.tao + ' τ', 'paid to ' + String(detail.fee.vault || '').slice(0, 8) + '…']);
+    }
+  }
+  const weights = await upstream(VECTOR + '/v1/weights', 'Attune').then(result => result.data, () => null);
+  return {
+    submissions: [{ type: 'table', title: 'Submissions', note: 'Every Expert submission: phase 1 is the scored run, phase 2 the repeat check; final is the score that ranks.', search: true,
+      columns: [['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['status', 'Status', 'badge'], ['phase1', 'Phase 1', 'score'], ['phase2', 'Phase 2', 'text'],
+        ['final', 'Final', 'score'], ['rankAt', 'Ranked in round', 'number'], ['committed', 'Committed', 'date'], ['reason', 'Reason', 'text'], ['image', 'Image', 'mono']],
+      rows: submissions }],
+    rounds: [
+      { type: 'facts', title: 'Current state', items: facts },
+      { type: 'table', title: 'Decided rounds', note: 'The ranks each decided round paid, with each rank’s share of the competition’s emission.', search: true,
+        columns: [['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['decided', 'Decided', 'date'], ['rank', 'Rank', 'number'], ['score', 'Score', 'score'], ['share', 'Share', 'pct']],
+        rows: decisions },
+      { type: 'table', title: 'Rounds', columns: [['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['starts', 'Starts', 'date'], ['ends', 'Ends', 'date'],
+        ['submissions', 'Submissions', 'number'], ['current', '', 'badge']], rows: rounds },
+      ...(contribution.length ? [{ type: 'table', title: 'Contribution rounds', note: 'Scenes solved by people for the data pool.',
+        columns: [['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['starts', 'Starts', 'date'], ['ends', 'Ends', 'date'], ['solved', 'Solved', 'number'], ['contributors', 'Contributors', 'number']],
+        rows: contribution }] : []),
+    ],
+    weights: weights ? [
+      { type: 'facts', title: 'Published weights', note: 'The weights Attune’s validator publishes, signed, for the current round.',
+        items: [['Round', String(weights.round ?? '—'), weights.at ? 'published ' + weights.at.replace('T', ' ').slice(0, 16) + ' UTC' : ''],
+          ['King UID', String(weights.king_uid ?? '—'), ''], ['Emission share', weights.emission_share != null ? Math.round(weights.emission_share * 100) + '%' : '—', weights.basis || ''],
+          ['Mode', String(weights.mode || '—'), weights.format || '']] },
+      { type: 'table', title: 'Weights by UID', columns: [['share', 'Weight', 'pct']],
+        rows: Object.entries(weights.weights || {}).map(([uid, share]) => ({ uid: Number(uid), hotkey: weights.hotkeys?.[uid] || null, share }))
+          .sort((a, b) => b.share - a.share) },
+    ] : [{ type: 'facts', title: 'Published weights', items: [['Weights', 'Unavailable', 'The weights endpoint did not answer.']] }],
+  };
+}

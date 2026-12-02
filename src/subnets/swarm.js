@@ -35,3 +35,51 @@ async function readSwarm() {
   const archived = families.length - active.length;
   return { competitions, note: archived ? archived + ' archived families are not shown.' : null };
 }
+
+async function readSwarmDetails() {
+  const { data: catalog } = await upstream(SWARM + '/leaderboard?page_size=100', 'Swarm');
+  const families = Object.values(catalog.family_metadata || {});
+  const active = families.filter(family => family.emissions_state === 'active' || family.family_state === 'active');
+  const submissions = [], kings = [];
+  for (const family of active) {
+    const id = encodeURIComponent(family.family_id);
+    for (let page = 1; page <= 10; page++) {
+      const { data } = await upstream(SWARM + '/leaderboard?page_size=100&page=' + page + '&family_id=' + id, 'Swarm');
+      for (const row of data.entries || []) {
+        submissions.push({
+          family: family.name, rank: row.rank, model: row.model_id, uid: row.uid, status: row.status, score: finite(row.benchmark_score),
+          submitted: row.submitted_at, evaluated: row.evaluated_at, champion: row.became_champion_at, reeval: row.next_reeval_at,
+          repo: row.published_repo_url || row.github_url ? { href: row.published_repo_url || row.github_url, text: 'repository' } : null,
+          released: row.is_released ? 'Released' : '',
+        });
+      }
+      if (page * 100 >= (data.total || 0)) break;
+    }
+    const { data } = await upstream(SWARM + '/kings/active?family_id=' + id, 'Swarm');
+    for (const row of data.kings || []) {
+      kings.push({
+        family: family.name, rank: row.rank + 1, uid: row.uid, hotkey: row.hotkey, score: finite(row.score), delta: finite(row.delta),
+        weight: finite(row.weight), crowned: row.crowned_at_epoch, dethroned: row.dethroned_at_epoch, payout: row.payout_eligible ? 'Paid' : 'Not paid',
+        override: row.manual_override_reason || '',
+      });
+    }
+  }
+  return {
+    submissions: [{ type: 'table', title: 'Submissions', note: 'Every model in the active families, ranked by benchmark score. Models are re-evaluated weekly.', search: true,
+      columns: [['family', 'Family', 'text'], ['rank', 'Rank', 'number'], ['model', 'Model', 'number'], ['status', 'Status', 'badge'], ['score', 'Score', 'score'],
+        ['submitted', 'Submitted', 'date'], ['evaluated', 'Evaluated', 'date'], ['champion', 'Champion since', 'date'], ['reeval', 'Next re-evaluation', 'date'],
+        ['released', 'Released', 'badge'], ['repo', 'Repository', 'link']],
+      rows: submissions }],
+    kings: [{ type: 'table', title: 'Kings', note: 'The King of the Hill window: the current king and recent ones, with their share of the family’s weight. Dethroned kings keep a decaying share.',
+      columns: [['family', 'Family', 'text'], ['rank', 'Rank', 'number'], ['score', 'Score', 'score'], ['delta', 'Gain over previous', 'score'], ['weight', 'Weight', 'pct'],
+        ['crowned', 'Crowned (epoch)', 'number'], ['dethroned', 'Dethroned (epoch)', 'number'], ['payout', 'Payout', 'badge'], ['override', 'Note', 'text']],
+      rows: kings }],
+    families: [{ type: 'table', title: 'Families', note: 'Every task family Swarm has run. Only active families pay emission.',
+      columns: [['name', 'Family', 'text'], ['state', 'State', 'badge'], ['emissions', 'Emissions', 'badge'], ['environments', 'Environments', 'text'],
+        ['version', 'Benchmark', 'mono'], ['description', 'Description', 'text']],
+      rows: families.map(family => ({
+        name: family.name, state: family.family_state, emissions: family.emissions_state, environments: (family.environment_types || []).join(', '),
+        version: family.benchmark_version, description: family.description,
+      })) }],
+  };
+}

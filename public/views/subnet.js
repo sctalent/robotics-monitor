@@ -1,12 +1,13 @@
 // One page per subnet, the same for every subnet: competitions, miners and emissions, GitHub and announcements.
 // Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
-import { SECTIONS, subnetByNetuid } from '../lib/subnets.js';
+import { subnetByNetuid, tabsOf } from '../lib/subnets.js';
 import { note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
 import { competitionBlock } from './common.js';
+import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
 import { freshness } from './overview.js';
 
@@ -263,12 +264,13 @@ export const subnetView = {
     }
     if (route.section === 'github') load('github-' + meta.github, '/api/github?org=' + encodeURIComponent(meta.github), force);
     if (route.section === 'discord') load('discord', '/api/discord', force);
+    if (meta.details?.some(([id]) => id === route.section)) load('details-' + netuid, '/api/details?netuid=' + netuid, force);
     EXTRAS[netuid]?.load?.(load, route, force);
   },
   mount(root, route) {
     const meta = subnetByNetuid(route.netuid);
     reset(meta.netuid);
-    const tabs = [...SECTIONS, ...(meta.extras || [])];
+    const tabs = tabsOf(meta);
     root.innerHTML = '<div class="view-heading subnet-heading"><div><span class="subnet-id large">SN' + meta.netuid + '</span><h1>' + escape(meta.name) + '</h1></div>' +
       '<p>' + escape(meta.focus) + '</p><div class="panel-actions">' + link(meta.site, 'Official site ↗', 'button') +
       link('https://github.com/' + meta.github, 'GitHub ↗', 'button') + link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></div>' +
@@ -279,6 +281,7 @@ export const subnetView = {
     const body = root.querySelector('#section-body');
     if (route.section === 'miners') minersMount(body, meta.netuid);
     if (EXTRAS[meta.netuid]?.sections[route.section]) EXTRAS[meta.netuid].sections[route.section].mount?.(body, route);
+    if (meta.details?.some(([id]) => id === route.section)) bindDetails(body);
     root.addEventListener('change', event => {
       if (event.target.id === 'git-repo') { ui.repo = event.target.value; ui.gitPage = 1; this.update(route); }
     });
@@ -305,6 +308,7 @@ export const subnetView = {
     const body = document.getElementById('section-body');
     const extra = EXTRAS[meta.netuid]?.sections[route.section];
     if (extra) extra.update(body, route);
+    else if (meta.details?.some(([id]) => id === route.section)) renderDetails(body, meta.netuid, route.section);
     else if (route.section === 'miners') minersUpdate(meta.netuid);
     else if (route.section === 'github') body.innerHTML = githubBody(meta);
     else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);

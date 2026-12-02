@@ -25,3 +25,34 @@ async function readThor() {
       (organisations ? ' (' + organisations + ' approved)' : '') + '. Orders come from its public orderbook.',
   };
 }
+
+async function readThorPage(path) {
+  const response = await fetch(THOR + path, { headers: { Accept: 'text/html', ...monitorAgent }, signal: AbortSignal.timeout(15000) });
+  if (!response.ok) throw new SourceError('THOR', response);
+  return response.text();
+}
+
+async function readThorDetails() {
+  const [dashboard, revenue] = await Promise.all([readThorPage('/dashboard'), readThorPage('/dashboard/revenue').catch(() => '')]);
+  const tables = htmlTables(dashboard);
+  const find = (list, header) => list.find(table => table.headers.includes(header));
+  const orders = find(tables, 'Reward pool');
+  const miners = find(tables, 'Country');
+  const transactions = find(htmlTables(revenue), 'Revenue status');
+  if (!orders && !miners) throw new Error('THOR changed its dashboard; no tables could be read.');
+  const asRows = (table, keys) => (table?.rows || []).filter(cells => cells.length >= keys.length - 1)
+    .map(cells => Object.fromEntries(keys.map((key, index) => [key, cells[index] ?? ''])));
+  return {
+    orders: [
+      { type: 'table', title: 'Orderbook', note: 'Customer orders for egocentric and teleoperation labelling, as THOR publishes them.',
+        columns: [['order', 'Order', 'mono'], ['task', 'Task', 'text'], ['pool', 'Reward pool', 'text'], ['rate', 'Hourly rate', 'text'], ['fill', 'Fill', 'text'], ['status', 'Status', 'badge']],
+        rows: asRows(orders, ['order', 'task', 'pool', 'rate', 'fill', 'status']) },
+      { type: 'table', title: 'Mining organisations', note: 'Approved labelling firms. Only they take orders while quality scoring is calibrated.',
+        columns: [['rank', 'Rank', 'text'], ['miner', 'Organisation', 'text'], ['country', 'Country', 'text'], ['description', 'Description', 'text'], ['score', 'Score', 'text']],
+        rows: asRows(miners, ['rank', 'miner', 'country', 'description', 'score']) },
+    ],
+    revenue: [{ type: 'table', title: 'Deposits and buybacks', note: 'Customer deposits become revenue when buyers accept the work; buybacks purchase SN112 alpha.',
+      columns: [['paid', 'Paid on', 'text'], ['type', 'Type', 'badge'], ['status', 'Revenue status', 'text'], ['amount', 'Amount', 'text'], ['transaction', 'Transaction', 'mono']],
+      rows: asRows(transactions, ['paid', 'type', 'status', 'amount', 'transaction']).filter(row => !/^No transactions/.test(row.paid)) }],
+  };
+}

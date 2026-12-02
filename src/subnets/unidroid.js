@@ -39,3 +39,60 @@ async function readUnidroid() {
     ].filter(Boolean).join(' ') || null,
   };
 }
+
+async function readUnidroidDetails() {
+  const [challenges, brains, benchmarks, datasets] = await Promise.all([
+    upstream(UNIDROID + '/challenges', 'Unidroid').then(result => Array.isArray(result.data) ? result.data : result.data.challenges || []),
+    upstream(UNIDROID + '/brains', 'Unidroid').then(result => result.data, () => []),
+    upstream(UNIDROID + '/benchmarks', 'Unidroid').then(result => result.data, () => []),
+    upstream(UNIDROID + '/datasets?limit=100', 'Unidroid').then(result => result.data.items || [], () => []),
+  ]);
+  const submissions = [], validators = [], facts = [];
+  for (const challenge of challenges) {
+    const base = UNIDROID + '/challenges/' + encodeURIComponent(challenge.id);
+    const [subs, vals, detail] = await Promise.all([
+      upstream(base + '/submissions', 'Unidroid').then(result => result.data, () => null),
+      upstream(base + '/validators', 'Unidroid').then(result => result.data, () => null),
+      upstream(base, 'Unidroid').then(result => result.data, () => null),
+    ]);
+    for (const row of subs?.rows || []) {
+      submissions.push({
+        challenge: challenge.name, id: row.submission_id, submitted: row.submitted_at, uid: row.miner?.uid ?? null, hotkey: row.miner?.hotkey || null,
+        name: row.miner?.name || '', state: row.state, phase: row.phase, rank: row.rank ?? null, score: finite(row.score),
+        model: row.hf_repo ? { href: 'https://huggingface.co/' + row.hf_repo, text: row.hf_repo } : null, commit: (row.commit_sha || '').slice(0, 10), detail: row.detail || '',
+      });
+    }
+    for (const row of vals?.validators || []) {
+      const results = phase => row[phase] ? row[phase].scored + ' scored, ' + row[phase].failed + ' failed' : '';
+      validators.push({
+        challenge: challenge.name, uid: row.uid ?? null, hotkey: row.hotkey, name: row.name || '', stake: finite(row.stake_share),
+        counts: row.counts_for_score ? 'Counts' : 'Does not count', public: results('public'), private: results('private'), last: row.last_result_at,
+      });
+    }
+    if (detail) {
+      facts.push([challenge.name, detail.brain?.name || '—', [detail.simulation, (detail.robots || []).join(', '), detail.brain?.action_space].filter(Boolean).join(' · ')]);
+      if (subs?.counts) facts.push(['Submissions', String(subs.total ?? 0), Object.entries(subs.counts).map(([key, value]) => value + ' ' + key).join(' · ')]);
+    }
+  }
+  return {
+    submissions: [{ type: 'table', title: 'Submissions', note: 'Every submission to Unidroid’s challenges, with its state and, once scored, its rank.', search: true,
+      columns: [['challenge', 'Challenge', 'text'], ['id', 'ID', 'number'], ['name', 'Miner name', 'text'], ['state', 'State', 'badge'], ['phase', 'Phase', 'badge'],
+        ['rank', 'Rank', 'number'], ['score', 'Score', 'score'], ['model', 'Model', 'link'], ['commit', 'Commit', 'mono'], ['submitted', 'Submitted', 'date'], ['detail', 'Detail', 'text']],
+      rows: submissions }],
+    validators: [{ type: 'table', title: 'Validators', note: 'Validators scoring each challenge, with their stake share and results so far.',
+      columns: [['challenge', 'Challenge', 'text'], ['name', 'Name', 'text'], ['stake', 'Stake share', 'pct'], ['counts', 'Counts for score', 'badge'],
+        ['public', 'Public phase', 'text'], ['private', 'Private phase', 'text'], ['last', 'Last result', 'date']],
+      rows: validators }],
+    resources: [
+      ...(facts.length ? [{ type: 'facts', title: 'Challenges', items: facts }] : []),
+      { type: 'table', title: 'Brains', note: 'The model runtimes miners can post-train.', columns: [['name', 'Brain', 'text'], ['type', 'Type', 'badge'], ['family', 'Family', 'mono'],
+        ['action', 'Action space', 'text'], ['mode', 'Submission', 'text'], ['status', 'Status', 'badge']],
+        rows: (Array.isArray(brains) ? brains : []).map(row => ({ name: row.name, type: row.model_type_name || row.model_type, family: row.family, action: row.action_space,
+          mode: row.submission_mode, status: row.status || (row.locked ? 'locked' : '') })) },
+      { type: 'table', title: 'Benchmarks', columns: [['name', 'Benchmark', 'text'], ['category', 'Category', 'badge'], ['state', 'State', 'badge'], ['description', 'Description', 'text']],
+        rows: (Array.isArray(benchmarks) ? benchmarks : []).map(row => ({ name: row.name, category: row.category, state: row.state, description: row.description })) },
+      { type: 'table', title: 'Datasets', columns: [['name', 'Dataset', 'text'], ['description', 'Description', 'text']], search: true,
+        rows: datasets.map(row => ({ name: row.name, description: String(row.description || '').replace(/^#.*\n+/, '').replace(/\*\*/g, '').split('\n')[0].slice(0, 220) })) },
+    ],
+  };
+}

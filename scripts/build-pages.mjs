@@ -61,11 +61,13 @@ const previous = {
   github: state?.github || Object.fromEntries(await Promise.all(SUBNETS.map(async subnet =>
     [subnet.github, await readPublished(githubSnapshotName(subnet.github))]))),
   weights: await readPublished('sn80-weights'),
+  details: state?.details || Object.fromEntries(await Promise.all(SUBNETS.filter(subnet => subnet.details).map(async subnet =>
+    [subnet.netuid, await readPublished('details-' + subnet.netuid)]))),
 };
 const history = state?.events || (await readPublished('events'))?.data || [];
 const now = new Date().toISOString();
 
-const [overview, weights, github, discord] = await Promise.all([
+const [overview, weights, github, discord, details] = await Promise.all([
   route('/api/overview').catch(error => stale(previous.overview, error)),
   route('/api/sn80/weights').catch(error => stale(previous.weights, error)),
   Promise.all(SUBNETS.map(async subnet => {
@@ -85,6 +87,8 @@ const [overview, weights, github, discord] = await Promise.all([
       return stale(previous.discord, error);
     }
   })(),
+  Promise.all(SUBNETS.filter(subnet => subnet.details).map(async subnet => [subnet.netuid,
+    await route('/api/details?netuid=' + subnet.netuid).catch(error => stale(previous.details?.[subnet.netuid], error))])).then(Object.fromEntries),
 ]);
 
 const merged = overview && !overview.stale ? mergeOverview(overview, previous.overview, now) : overview;
@@ -102,6 +106,7 @@ await write('overview', merged);
 await write('sn80-weights', weights);
 await write('discord', discord);
 for (const subnet of SUBNETS) await write(githubSnapshotName(subnet.github), github[subnet.github]);
+for (const [netuid, data] of Object.entries(details)) await write('details-' + netuid, data);
 await write('events', { data: all, checkedAt: now, baseline });
 await writeFile(alertsFile, JSON.stringify(events.filter(event => event.severity === 'alert')));
 if (stateFile) {
@@ -109,6 +114,7 @@ if (stateFile) {
   await writeFile(stateFile, JSON.stringify({
     overview: merged && !merged.stale ? merged : previous.overview, github,
     discord: discord && !discord.stale ? discord : previous.discord, events: all,
+    details: Object.fromEntries(Object.entries(details).map(([netuid, data]) => [netuid, data && !data.stale ? data : previous.details?.[netuid]])),
   }));
 }
 console.log((baseline ? 'Set the event baseline. ' : 'Recorded ' + events.length + ' events. ') +

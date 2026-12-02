@@ -45,3 +45,47 @@ async function readNepher() {
     }),
   };
 }
+
+async function readNepherDetails() {
+  const [list, highlights, cost] = await Promise.all([
+    upstream(NEPHER + '/tournaments/active/list', 'Nepher').then(result => result.data),
+    upstream(NEPHER + '/highlights?page_size=100', 'Nepher').then(result => result.data, () => null),
+    upstream(NEPHER + '/submission-cost', 'Nepher').then(result => result.data, () => null),
+  ]);
+  const tournaments = [...new Map((Array.isArray(list) ? list : list.tournaments || []).map(row => [row.id, row])).values()]
+    .sort((a, b) => (b.contest_start_time || 0) - (a.contest_start_time || 0));
+  const name = row => humanize(row.task_name) + ' · v' + (row.task_version ?? 1) + ' · ' + (unixDate(row.contest_start_time) || '').slice(0, 10);
+  const winners = tournaments.flatMap(row => (row.winners || []).map(item => ({
+    tournament: name(row), place: item.place, hotkey: item.hotkey, score: finite(item.score), share: finite(item.reward_share), price: finite(item.price_tao),
+  })));
+  const items = highlights?.items || [];
+  return {
+    tournaments: [
+      ...(cost ? [{ type: 'facts', title: 'Submission cost', note: 'The fee to submit an agent rises over the window, in TAO.',
+        items: [['Fee range', cost.tao_enabled ? cost.min_tao + '–' + cost.max_tao + ' τ' : 'Off', 'over ' + cost.duration_hours + ' h'],
+          ['Alpha fee', cost.alpha_enabled ? cost.min_alpha + '–' + cost.max_alpha + ' α' : 'Off', '']] }] : []),
+      { type: 'table', title: 'Tournaments', note: 'Every tournament Nepher lists, newest first. The winner is the first place once approved.',
+        columns: [['name', 'Tournament', 'text'], ['type', 'Type', 'badge'], ['stage', 'Stage', 'badge'], ['contestEnd', 'Contest ends', 'date'],
+          ['evaluationEnd', 'Evaluation ends', 'date'], ['rewardEnd', 'Reward ends', 'date'], ['score', 'Winning score', 'score'],
+          ['split', 'Reward split', 'text'], ['task', 'Task', 'link'], ['eval', 'Evaluator', 'link']],
+        rows: tournaments.map(row => ({
+          name: name(row), type: row.tournament_type, stage: row.stage, contestEnd: unixDate(row.contest_end_time),
+          evaluationEnd: unixDate(row.evaluation_end_time), rewardEnd: unixDate(row.reward_end_time),
+          hotkey: row.winner_hotkey || null, score: finite(row.winner_score),
+          split: Array.isArray(row.reward_split_ratios) ? row.reward_split_ratios.join(' / ') : '',
+          task: row.task_gh ? { href: row.task_gh, text: row.task_gh.split('/').pop() } : null,
+          eval: row.eval_gh ? { href: row.eval_gh, text: row.eval_gh.split('/').pop() } : null,
+        })) },
+    ],
+    winners: [{ type: 'table', title: 'Winners', note: 'Every podium place across tournaments, with its reward share and the price the winner set for its agent.', search: true,
+      columns: [['tournament', 'Tournament', 'text'], ['place', 'Place', 'number'], ['score', 'Score', 'score'], ['share', 'Reward share', 'pct'], ['price', 'Agent price', 'tao']],
+      rows: winners }],
+    highlights: [{ type: 'table', title: 'Highlights', note: 'Agents Nepher features from each tournament phase, with their rank and score.', search: true,
+      columns: [['title', 'Highlight', 'text'], ['tournament', 'Tournament', 'text'], ['phase', 'Phase', 'badge'], ['rank', 'Rank', 'number'],
+        ['score', 'Score', 'score'], ['winner', 'Winner', 'badge']],
+      rows: items.map(item => ({
+        title: item.title, tournament: item.tournament_name, phase: item.phase, rank: item.rank, hotkey: item.miner_hotkey || null,
+        score: finite(item.score), winner: item.is_winner ? 'Winner' : '',
+      })) }],
+  };
+}

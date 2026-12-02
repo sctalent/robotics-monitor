@@ -281,3 +281,8 @@ tbody tr:hover { background: #fbfaff; }
   .source-status { font-size: 11px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+.split-heading .count { color: var(--muted); font-size: 12px; font-weight: 600; margin-left: 4px; }
+.detail-facts.inline { border-radius: 0; border-left: 0; border-right: 0; margin: 0; }
+.clip { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.clip-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.nowrap { white-space: nowrap; }

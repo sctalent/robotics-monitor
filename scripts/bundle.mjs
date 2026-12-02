@@ -4,9 +4,9 @@ import { readdir, readFile } from 'node:fs/promises';
 export const SERVER_FILES = [
   'public/lib/subnets.js', 'public/lib/github.js',
   'src/core.js', 'src/chain.js',
-  'src/subnets/nepher.js', 'src/subnets/attune.js', 'src/subnets/openroboto.js', 'src/subnets/thor.js',
+  'src/subnets/cadmind.js', 'src/subnets/nepher.js', 'src/subnets/attune.js', 'src/subnets/openroboto.js', 'src/subnets/thor.js',
   'src/subnets/swarm.js', 'src/subnets/unidroid.js',
-  'src/overview.js', 'src/routes.js',
+  'src/overview.js', 'src/details.js', 'src/routes.js',
 ];
 
 const root = new URL('../', import.meta.url);
