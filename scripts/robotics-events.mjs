@@ -7,6 +7,8 @@ const KEEP_EVENTS = 300;
 const DEADLINE_WINDOW_MS = 24 * 3600_000;
 const SOURCE_DOWN_MS = 30 * 60_000;
 const ALERTS_FILE = new URL('../dist/telegram-alerts.json', import.meta.url);
+const ECONOMY_FIELDS = ['price', 'priceChange1d', 'priceChange7d', 'emissionShare', 'taoPerBlock', 'poolTao',
+  'registrationCost', 'registrationAllowed', 'openSlots'];
 
 async function readJson(path) {
   try { return JSON.parse(await readFile(path, 'utf8')); }
@@ -46,10 +48,15 @@ export function mergeSnapshot(current, previous, now) {
     });
     const detailFailed = health[2] && !health[2].ok;
     const chainFailed = health.slice(0, 2).every(source => !source.ok);
+    // When only the economics source fails, keep its last known values next to the fresh metagraph figures.
+    const economyFailed = health[0] && !health[0].ok && !chainFailed && prior?.chain;
+    const economy = economyFailed ? Object.fromEntries(ECONOMY_FIELDS
+      .filter(key => subnet.chain?.[key] == null && prior.chain[key] != null).map(key => [key, prior.chain[key]])) : {};
     return {
       ...subnet, health,
       ...(detailFailed && prior?.competitions?.length ? { competitions: prior.competitions, staleCompetitions: true } : {}),
       ...(chainFailed && prior?.chain ? { chain: prior.chain, staleChain: true } : {}),
+      ...(Object.keys(economy).length ? { chain: { ...subnet.chain, ...economy }, staleEconomy: true } : {}),
     };
   });
   return { ...current, data: { ...current.data, subnets } };

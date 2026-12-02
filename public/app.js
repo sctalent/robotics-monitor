@@ -916,6 +916,7 @@ function renderSubnetDetail(subnet) {
     '</p></div><div class="panel-actions">' + link('https://taostats.io/subnets/' + subnet.netuid, 'Taostats ↗', 'button') + link(subnet.site, 'Official site ↗', 'button') + '</div></div>' +
     (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
     (subnet.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
+    (subnet.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
     (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
     '<div class="detail-facts">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>' +
     (subnet.competitions.length ? subnet.competitions.map(competitionBlock).join('') : empty('This subnet lists no competitions right now.')) +
