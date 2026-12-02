@@ -103,6 +103,10 @@ export const overviewView = {
       (events.baseline && !events.data.length ? '<div class="table-note">The first snapshot set the baseline. Changes from the next build onwards appear here.</div>' : '') +
       eventList((events.data || []).slice(0, 12));
     document.getElementById('overview-upcoming').innerHTML = upcoming(subnets);
-    document.getElementById('overview-compare').innerHTML = subnets.length ? comparison(subnets) : empty('Loading…');
+    const candidates = state.data.overview?.data?.candidates || [];
+    document.getElementById('overview-compare').innerHTML = (subnets.length ? comparison(subnets) : empty('Loading…')) +
+      '<div class="table-note">' + (candidates.length
+        ? 'Also tagged robotics by the Metagraphed registry, not monitored yet: ' + candidates.map(row => link('https://taostats.io/subnets/' + row.netuid, 'SN' + row.netuid + ' ' + row.name)).join(', ') + '.'
+        : 'Every subnet the Metagraphed registry tags as robotics is monitored here. A newly tagged subnet raises an alert.') + '</div>';
   },
 };

@@ -47,6 +47,15 @@ export function mergeOverview(current, previous, now) {
 
 function overviewEvents(current, previous, add, now) {
   const nowMs = Date.parse(now);
+  // A subnet the registry newly tags as robotics, which this monitor does not follow yet.
+  if (Array.isArray(current.data.candidates) && Array.isArray(previous?.data?.candidates)) {
+    const known = new Set(previous.data.candidates.map(row => row.netuid));
+    for (const row of current.data.candidates.filter(item => !known.has(item.netuid))) {
+      add({ netuid: row.netuid, subnet: row.name, id: 'candidate:' + row.netuid + ':' + row.name, severity: 'alert', kind: 'subnet',
+        url: row.website || 'https://taostats.io/subnets/' + row.netuid, title: 'New robotics subnet: SN' + row.netuid + ' ' + row.name + ' (not monitored yet)',
+        detail: row.description || 'Tagged robotics by the Metagraphed registry.' });
+    }
+  }
   const before = new Map((previous?.data?.subnets || []).map(subnet => [subnet.netuid, subnet]));
   for (const subnet of current.data.subnets) {
     const prior = before.get(subnet.netuid);

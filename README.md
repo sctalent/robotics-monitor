@@ -1,6 +1,6 @@
 # Robotics Subnets Monitor
 
-A monitor for the Bittensor robotics subnets: **Nepher Robotics (SN49)**, **OpenRoboto (SN80)**, **Swarm (SN124)** and **Unidroid (SN131)**. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
+A monitor for the Bittensor robotics subnets: **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. That is every subnet the Metagraphed registry tags as robotics; when it tags a new one, the monitor raises an alert so it can be added. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
 
 Site: https://sctalent.github.io/robotics-monitor/
 
@@ -45,12 +45,15 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 
 | Subnet | Competitions |
 |---|---|
+| SN42 CADmind | No competition data is published; chain, miners, GitHub and announcements are tracked. |
 | SN49 Nepher | `api.nepher.ai/tournament/api/v1/tournaments/active/list`. The live leaderboard needs an account; winners appear once decided. |
+| SN58 Attune | `vector.robotensor.ai/v1/skills` and each skill's Expert (King of the Hill) and Contribution rounds |
 | SN80 OpenRoboto | `api.openroboto.ai` competitions, leaderboards, submissions, settlements and weights |
+| SN112 THOR | The public orderbook on `thormachines.ai/dashboard` (server-rendered; read from the table rows) |
 | SN124 Swarm | `swarm124.com/api` leaderboard and King of the Hill per active family. The old `api.swarm124.com` is no longer public. |
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
 
-Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price read from a finalized Finney block. GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps four organisations inside the hourly budget.
+Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price read from a finalized Finney block. GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps seven organisations inside the hourly budget.
 
 ## Updates and alerts
 
@@ -58,7 +61,7 @@ Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price re
 
 Each run compares its snapshots with the previous run's, kept in the Actions cache.
 
-- **Alerts** go to Telegram and appear as red dots on the page: new competitions, stage changes, new champions, scheduled steps within 24 hours, important team announcements, new GitHub releases, and sources failing for 30 minutes.
+- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions, stage changes, new champions, scheduled steps within 24 hours, important team announcements, new GitHub releases, and sources failing for 30 minutes.
 - **Notices** appear on the page only: other team posts, new commits, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
 
 The first run without earlier state only sets the baseline. Alerts are sent after a successful deploy, and the state is saved only after they are sent, so a failed run repeats its alerts instead of losing them.

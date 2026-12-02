@@ -1,6 +1,9 @@
 // One snapshot of every robotics subnet: competitions from its adapter, plus chain state and source health.
-const COMPETITION_READERS = { 49: readNepher, 80: readOpenRoboto, 124: readSwarm, 131: readUnidroid };
-const COMPETITION_SOURCES = { 49: 'Nepher tournaments', 80: 'OpenRoboto seasons', 124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
+// It also lists subnets the Metagraphed registry tags as robotics that this monitor does not follow yet.
+const COMPETITION_READERS = { 49: readNepher, 58: readAttune, 80: readOpenRoboto, 112: readThor, 124: readSwarm, 131: readUnidroid };
+const COMPETITION_SOURCES = { 49: 'Nepher tournaments', 58: 'Attune Vector', 80: 'OpenRoboto seasons', 112: 'THOR orderbook',
+  124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
+const NO_COMPETITIONS = { 42: 'CADmind publishes no competition or leaderboard data. Chain, miners, GitHub and announcements are tracked.' };
 
 async function timed(name, task) {
   const started = Date.now();
@@ -12,9 +15,20 @@ async function timed(name, task) {
   }
 }
 
+async function readCandidates() {
+  const { data } = (await upstream(CHAIN + '/subnets', 'Metagraphed')).data;
+  const followed = new Set(SUBNETS.map(subnet => subnet.netuid));
+  return (data.subnets || [])
+    .filter(row => [...(row.derived_categories || []), ...(row.categories || [])].includes('robotics') && !followed.has(row.netuid))
+    .map(row => ({ netuid: row.netuid, name: row.name || row.native_name || 'SN' + row.netuid,
+      description: String(row.description || row.derived_description || '').slice(0, 200), website: row.website_url || null }));
+}
+
 async function readOverview() {
-  const economics = await timed('Chain economics', async () =>
-    (await upstream(CHAIN + '/economics?limit=200', 'Metagraphed')).data.data.subnets);
+  const [economics, candidates] = await Promise.all([
+    timed('Chain economics', async () => (await upstream(CHAIN + '/economics?limit=200', 'Metagraphed')).data.data.subnets),
+    readCandidates().catch(() => null),
+  ]);
   const subnets = await Promise.all(SUBNETS.map(async subnet => {
     const reader = COMPETITION_READERS[subnet.netuid];
     const [graph, detail] = await Promise.all([
@@ -26,10 +40,10 @@ async function readOverview() {
       netuid: subnet.netuid, name: economy?.name || subnet.name,
       chain: chainSummary(economy, graph.value),
       competitions: identify(detail.value?.competitions || [], graph.value),
-      note: detail.value?.note || null,
+      note: detail.value?.note || NO_COMPETITIONS[subnet.netuid] || null,
       health: [economics.health, graph.health, detail.health],
     };
   }));
   if (subnets.every(subnet => subnet.health.every(source => !source.ok))) throw new Error('Every robotics source is unavailable.');
-  return { data: { subnets } };
+  return { data: { subnets, candidates } };
 }
