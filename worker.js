@@ -327,6 +327,9 @@ function apiRoute(url) {
   if (url.pathname === '/api/leaderboard' && integer.test(id) && ['sim', 'real', 'task'].includes(track)) {
     return [300, () => readLeaderboard(id, track)];
   }
+  if (url.pathname === '/api/robotics') return [300, readRobotics];
+  // The Pages build records events by comparing snapshots; a live server has no earlier snapshot to compare.
+  if (url.pathname === '/api/robotics-events') return [300, async () => ({ data: [], note: 'Events are recorded by the Pages build.' })];
   if (url.pathname === '/api/repos') return [1800, readRepos];
   if (url.pathname === '/api/github-watch') return [GITHUB_CACHE_SECONDS, () => createGitHubReader(github,
     (key, ttl, loader) => watchCache(url.origin, key, ttl, loader)).readGitHubWatch()];

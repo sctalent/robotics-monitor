@@ -81,6 +81,7 @@ const state = {
   track: 'task', season: null, emission: 'uid', uidPage: 1,
   submissionSeason: '', submissionPage: 1, submissionsLoading: false,
   git: { repo: '', branch: '', feed: 'all', page: 1 },
+  robotics: { netuid: null, filter: 'all' },
 };
 
 function query(path, params) {
@@ -116,7 +117,8 @@ let pagesApi;
 async function feedResponse(path) {
   const options = { cache: 'no-cache', signal: AbortSignal.timeout(23000) };
   if (!document.documentElement.hasAttribute('data-static-host')) return fetch(path, options);
-  const savedName = ({ '/api/github-watch': 'github-watch', '/api/weights': 'weights' })[path];
+  const savedName = ({ '/api/github-watch': 'github-watch', '/api/weights': 'weights', '/api/robotics': 'robotics',
+    '/api/robotics-events': 'robotics-events' })[path];
   let saved;
   if (savedName) {
     try {
@@ -127,6 +129,10 @@ async function feedResponse(path) {
     } catch { /* The other browser sources are still available. */ }
     if (path === '/api/weights') {
       return saved ? Response.json(saved) : Response.json({ error: 'The published weight snapshot is unavailable.' }, { status: 503 });
+    }
+    // The robotics sources send no CORS headers, so the browser can only show the build's snapshot.
+    if (path.startsWith('/api/robotics')) {
+      return saved ? Response.json(saved) : Response.json({ error: 'The published robotics snapshot is unavailable.' }, { status: 503 });
     }
     if (saved && Date.now() - Date.parse(saved.checkedAt) <= 12 * 60_000 && !saved.commitsIncomplete && !saved.pullsIncomplete &&
         !saved.eventsIncomplete && !saved.activityIncomplete && !saved.releasesIncomplete) return Response.json(saved);
@@ -247,7 +253,8 @@ function switcher(items, active, dataKey) {
 function setPage() {
   const [requested, track] = location.hash.slice(1).split('/');
   if (requested === 'main') return;
-  state.page = ['overview', 'tracks', 'submissions', 'emissions', 'github'].includes(requested) ? requested : 'overview';
+  state.page = ['overview', 'tracks', 'submissions', 'emissions', 'github', 'robotics'].includes(requested) ? requested : 'overview';
+  if (state.page === 'robotics') state.robotics.netuid = /^\d+$/.test(track || '') ? Number(track) : state.robotics.netuid;
   if (state.page === 'tracks' && track && trackCatalog.some(item => item.id === track)) {
     if (state.track !== track) state.season = null;
     state.track = track;
@@ -261,7 +268,8 @@ function setPage() {
     if (item.dataset.page === state.page) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  $('breadcrumb').textContent = ({ overview: 'Overview', tracks: 'Tracks', submissions: 'Submissions', emissions: 'Emissions', github: 'GitHub activity' })[state.page];
+  $('breadcrumb').textContent = ({ overview: 'Overview', tracks: 'Tracks', submissions: 'Submissions', emissions: 'Emissions',
+    github: 'GitHub activity', robotics: 'Robotics subnets' })[state.page];
   window.scrollTo(0, 0);
   render();
   if (state.page === 'tracks') refreshTrackDetail();
@@ -764,6 +772,178 @@ function renderGitHub() {
     pager('git-page', 'Page ' + currentPage, currentPage > 1, global ? offset + pageSize < rows.length : result.hasMore);
 }
 
+const share = value => Number.isFinite(value) ? (value * 100).toFixed(2) + '%' : '—';
+const signedShare = value => Number.isFinite(value) ? (value > 0 ? '+' : '') + (value * 100).toFixed(1) + '%' : '—';
+const tao = value => Number.isFinite(value) ? (value >= 100 ? number.format(Math.round(value)) : value.toPrecision(3)) + ' τ' : '—';
+const score = value => Number.isFinite(value) ? value.toFixed(4) : '—';
+
+function relative(at) {
+  const ms = Date.parse(at) - Date.now();
+  if (!Number.isFinite(ms)) return '—';
+  const minutes = Math.round(Math.abs(ms) / 60_000);
+  const text = minutes < 1 ? 'under a minute' : minutes < 60 ? minutes + ' min' : minutes < 2880 ? Math.round(minutes / 60) + ' h' : Math.round(minutes / 1440) + ' d';
+  return ms >= 0 ? 'in ' + text : text + ' ago';
+}
+
+function when(at) {
+  return '<span title="' + escape(date(at)) + '">' + escape(relative(at)) + '</span>';
+}
+
+function roboticsSubnets() { return state.data.robotics?.data?.subnets || []; }
+
+function nextStep(competition) {
+  return (competition.schedule || []).filter(step => Date.parse(step.at) > Date.now())
+    .sort((a, b) => Date.parse(a.at) - Date.parse(b.at))[0] || null;
+}
+
+function healthState(subnet) {
+  const failing = subnet.health.filter(source => !source.ok).length;
+  return failing === 0 ? 'ok' : failing === subnet.health.length ? 'down' : 'partial';
+}
+
+function leadCompetition(subnet) {
+  const open = subnet.competitions.filter(item => !['completed', 'archived', 'closed'].includes(String(item.stage || item.status).toLowerCase()));
+  return open.find(item => item.champion) || open[0] || subnet.competitions[0] || null;
+}
+
+function who(entry) {
+  if (!entry) return '—';
+  return entry.uid != null ? 'UID ' + escape(entry.uid) : entry.hotkey ? '<span class="mono">' + escape(short(entry.hotkey)) + '</span>' : '—';
+}
+
+function subnetCard(subnet, selected) {
+  const lead = leadCompetition(subnet);
+  const step = lead && nextStep(lead);
+  const chain = subnet.chain || {};
+  const health = healthState(subnet);
+  const others = subnet.competitions.length - (lead ? 1 : 0);
+  return '<a class="subnet-card" href="#robotics/' + subnet.netuid + '"' + (selected ? ' aria-current="true"' : '') + '>' +
+    '<div class="subnet-card-top"><span class="subnet-id">SN' + subnet.netuid + '</span><strong>' + escape(subnet.name) + '</strong>' +
+    '<i class="health-dot ' + health + '" title="' + ({ ok: 'All sources responding', partial: 'Some sources failing', down: 'All sources failing' })[health] + '"></i></div>' +
+    (lead ? '<div class="subnet-lead"><span class="subnet-lead-name">' + escape(lead.name) + '</span>' + (lead.stage ? badge(lead.stage) : '') + '</div>' +
+      '<dl class="subnet-facts"><div><dt>Champion</dt><dd>' + (lead.champion ? who(lead.champion) + ' · ' + score(lead.champion.score) : 'None yet') + '</dd></div>' +
+      '<div><dt>Next step</dt><dd>' + (step ? escape(step.label) + ' ' + when(step.at) : 'None scheduled') + '</dd></div></dl>' +
+      (others > 0 ? '<small class="subnet-more">+' + others + ' more listed</small>' : '')
+      : '<p class="subnet-lead empty-lead">No competition listed.</p>') +
+    '<dl class="subnet-chain"><div><dt>Emission</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
+    '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
+    '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
+    '<div><dt>Earning</dt><dd>' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</dd></div></dl></a>';
+}
+
+function eventList(events) {
+  if (!events.length) return empty('No events in this view yet. Events appear as the snapshots change.');
+  return '<ul class="activity-list event-list">' + events.map(event => '<li><span class="severity ' + escape(event.severity) + '" title="' +
+    escape(event.severity === 'alert' ? 'Alert · sent to Telegram' : 'Notice') + '"></span><div>' +
+    (event.url ? link(event.url, event.title) : '<strong>' + escape(event.title) + '</strong>') +
+    '<small class="activity-meta">' + escape([event.netuid ? 'SN' + event.netuid + ' ' + event.subnet : event.subnet, event.detail].filter(Boolean).join(' · ')) +
+    '</small></div><div class="activity-tail">' + badge(event.kind) + '<small>' + when(event.at) + '</small></div></li>').join('') + '</ul>';
+}
+
+function renderRoboticsEvents() {
+  const feed = state.data.roboticsEvents;
+  const filters = [['all', 'All'], ['alert', 'Alerts'], ['champion', 'Champions'], ['stage', 'Stages'], ['deadline', 'Deadlines'], ['chain', 'Chain'], ['source', 'Sources']];
+  $('robotics-event-filter').innerHTML = filters.map(([id, label]) => '<button type="button" data-robotics-filter="' + id + '" aria-pressed="' +
+    (id === state.robotics.filter) + '">' + label + '</button>').join('');
+  if (!feed) {
+    $('robotics-events').innerHTML = unavailable('roboticsEvents', 'Loading events…');
+    return;
+  }
+  const filter = state.robotics.filter;
+  const rows = (feed.data || []).filter(event => filter === 'all' || (filter === 'alert' ? event.severity === 'alert' :
+    filter === 'stage' ? ['stage', 'competition'].includes(event.kind) : event.kind === filter)).slice(0, 40);
+  $('robotics-events').innerHTML = note('roboticsEvents') + (feed.note ? '<div class="table-note">' + escape(feed.note) + '</div>' : '') +
+    (feed.baseline ? '<div class="table-note">The first snapshot set the baseline. Changes from the next build onwards are listed here.</div>' : '') +
+    eventList(rows);
+}
+
+function renderDeadlines(subnets) {
+  const steps = subnets.flatMap(subnet => subnet.competitions.map(competition => ({ subnet, competition, step: nextStep(competition) })))
+    .filter(item => item.step).sort((a, b) => Date.parse(a.step.at) - Date.parse(b.step.at));
+  $('robotics-deadlines').innerHTML = steps.length ? '<ul class="activity-list">' + steps.map(({ subnet, competition, step }) => {
+    const soon = Date.parse(step.at) - Date.now() <= 24 * 3600_000;
+    return '<li><span class="emission-rank">SN' + subnet.netuid + '</span><div>' + link(competition.url, competition.name) +
+      '<small class="activity-meta">' + escape(subnet.name + ' · ' + step.label) + '</small></div><div class="activity-tail">' +
+      (soon ? badge('Within 24 h', 'Within 24 h') : '') + '<small><strong>' + escape(relative(step.at)) + '</strong></small><small>' + date(step.at) + '</small></div></li>';
+  }).join('') + '</ul>' : empty(subnets.length ? 'No upcoming steps are published.' : 'Loading schedules…');
+}
+
+function competitionBlock(competition) {
+  const schedule = competition.schedule || [];
+  const finished = schedule.length && schedule.every(step => Date.parse(step.at) <= Date.now());
+  // A finished competition only needs its end date; its full timeline stays one click away.
+  const steps = schedule.map(step => {
+    const past = Date.parse(step.at) <= Date.now();
+    return '<li class="' + (past ? 'past' : '') + '"><span>' + escape(step.label) + '</span><span>' + date(step.at) + ' · ' + escape(relative(step.at)) + '</span></li>';
+  }).join('');
+  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Hotkey', ['Score'], 'Detail'], competition.leaders.map(row => [
+    row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', keyCell(row.hotkey), [score(row.score)], escape(row.detail || ''),
+  ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
+  const timeline = !steps ? '' : finished
+    ? '<details class="schedule-details"><summary>Ended ' + date(schedule.at(-1).at) + ' · ' + escape(relative(schedule.at(-1).at)) +
+      ' · show timeline</summary><ul class="schedule-list">' + steps + '</ul></details>'
+    : '<ul class="schedule-list">' + steps + '</ul>';
+  // Sources often keep the status "active" through every stage, so it is shown only when it says something else.
+  const status = competition.status && competition.status !== competition.stage && competition.status !== 'active';
+  return '<h3 class="split-heading">' + link(competition.url, competition.name) + ' ' + (competition.stage ? badge(competition.stage) : '') +
+    (status ? ' ' + badge(competition.status) : '') + '</h3>' +
+    '<div class="table-note">' + escape([competition.kind, competition.entries != null ? number.format(competition.entries) + ' entries' : null].filter(Boolean).join(' · ')) +
+    (competition.champion ? ' · <strong>Champion ' + who(competition.champion) + '</strong> · score ' + score(competition.champion.score) +
+      (competition.champion.since ? ' · since ' + escape(competition.champion.since) : '') : '') +
+    (competition.note ? '<br>' + escape(competition.note) : '') + '</div>' +
+    timeline + leaders;
+}
+
+function renderSubnetDetail(subnet) {
+  const chain = subnet.chain || {};
+  const facts = [
+    ['Alpha price', Number.isFinite(chain.price) ? spotFormat.format(chain.price) + ' τ' : '—', '1 d ' + signedShare(chain.priceChange1d) + ' · 7 d ' + signedShare(chain.priceChange7d)],
+    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool' : ''],
+    ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
+    ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.miners ?? '—'), (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators'],
+  ];
+  const sources = table(['Source', 'Status', ['Latency'], 'Detail'], subnet.health.map(source => [
+    escape(source.name), badge(source.ok ? 'Responding' : 'Failing'), [source.latencyMs == null ? '—' : number.format(source.latencyMs) + ' ms'],
+    escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
+  ]));
+  const miners = chain.topMiners?.length ? table(['UID', 'Hotkey', 'Coldkey', ['Emission (α)']], chain.topMiners.map(row => [
+    '<strong>#' + row.uid + '</strong>', keyCell(row.hotkey), keyCell(row.coldkey), [amt(row.emission)],
+  ])) : empty('No miner earned emission in the last epoch.');
+  const operators = chain.topOperators?.length ? table(['Coldkey', 'UIDs', ['Emission (α)'], ['Share of miner emission']], chain.topOperators.map(row => [
+    keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [share(row.share)],
+  ])) : '';
+  $('subnet-detail').innerHTML = '<div class="panel-heading"><div><h2>SN' + subnet.netuid + ' · ' + escape(subnet.name) + '</h2><p>' + escape(subnet.focus) +
+    '</p></div><div class="panel-actions">' + link('https://taostats.io/subnets/' + subnet.netuid, 'Taostats ↗', 'button') + link(subnet.site, 'Official site ↗', 'button') + '</div></div>' +
+    (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
+    (subnet.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
+    (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
+    '<div class="detail-facts">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>' +
+    (subnet.competitions.length ? subnet.competitions.map(competitionBlock).join('') : empty('This subnet lists no competitions right now.')) +
+    '<h3 class="split-heading">Top earning miners</h3><div class="table-note">Last-epoch emission from the metagraph' +
+    (chain.capturedAt ? ' · block #' + number.format(chain.block) + ' · ' + date(chain.capturedAt) : '') + '. Validators and the burn UID are excluded.</div>' + miners +
+    (operators ? '<h3 class="split-heading">Top operators</h3><div class="table-note">Miner emission summed per coldkey: one operator often runs several UIDs.</div>' + operators : '') +
+    '<h3 class="split-heading">Sources</h3>' + sources;
+}
+
+function renderRobotics() {
+  const feed = state.data.robotics;
+  const subnets = roboticsSubnets();
+  // Keep a subnet chosen in the URL until the snapshot arrives.
+  if (subnets.length && !subnets.some(subnet => subnet.netuid === state.robotics.netuid)) state.robotics.netuid = subnets[0].netuid;
+  const age = feed?.checkedAt ? Date.now() - Date.parse(feed.checkedAt) : null;
+  $('robotics-meta').innerHTML = !feed ? escape(state.errors.robotics || 'Loading the robotics snapshot…') :
+    'Snapshot ' + date(feed.checkedAt) + ' (' + escape(relative(feed.checkedAt)) + ') · ' +
+    (document.documentElement.hasAttribute('data-static-host') ? 'Taken by the Pages build about every 5 minutes; GitHub can delay scheduled runs.' : 'Read live by this server every 5 minutes.') +
+    (age > 30 * 60_000 ? ' <strong class="stale-text">This snapshot is over 30 minutes old.</strong>' : '');
+  $('subnet-grid').innerHTML = subnets.map(subnet => subnetCard(subnet, subnet.netuid === state.robotics.netuid)).join('') ||
+    (feed ? empty('No robotics subnets in this snapshot.') : '');
+  renderRoboticsEvents();
+  renderDeadlines(subnets);
+  const selected = subnets.find(subnet => subnet.netuid === state.robotics.netuid);
+  $('subnet-detail').hidden = !selected;
+  if (selected) renderSubnetDetail(selected);
+}
+
 function render() {
   const status = $('source-status');
   const keys = ['metagraph', 'tracks', 'gitWatch'];
@@ -778,6 +958,7 @@ function render() {
   if (state.page === 'submissions') renderSubmissions();
   if (state.page === 'emissions') renderEmissions();
   if (state.page === 'github') renderGitHub();
+  if (state.page === 'robotics') renderRobotics();
 }
 
 let toastTimer;
@@ -802,6 +983,8 @@ async function refresh(force = false, full = true) {
         if (state.page === 'submissions') refreshSubmissions(force);
       }),
       load('weights', '/api/weights', force),
+      load('robotics', '/api/robotics', force),
+      load('roboticsEvents', '/api/robotics-events', force),
       load('ownerCut', '/api/owner-cut', force),
       load('settlements', '/api/settlements', force).then(() => Promise.all(settleRows().map(pool => {
         const id = pool.competition_id;
@@ -969,7 +1152,12 @@ for (const id of ['submission-search', 'submission-status']) {
 document.addEventListener('click', async event => {
   const button = event.target.closest('button');
   if (!button) return;
-  const { emission, uidPage, copy, watch, feed, gitPage, submissionPage } = button.dataset;
+  const { emission, uidPage, copy, watch, feed, gitPage, submissionPage, roboticsFilter } = button.dataset;
+  if (roboticsFilter) {
+    state.robotics.filter = roboticsFilter;
+    renderRobotics();
+    document.querySelector('[data-robotics-filter="' + roboticsFilter + '"]')?.focus();
+  }
   if (submissionPage) {
     state.submissionPage += Number(submissionPage);
     renderSubmissions();

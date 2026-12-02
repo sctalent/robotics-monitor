@@ -13,5 +13,6 @@ for (const [name, type] of [
 }
 await mkdir(new URL('../dist/server/', import.meta.url), { recursive: true });
 const worker = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
+const robotics = await readFile(new URL('../robotics.js', import.meta.url), 'utf8');
 await writeFile(new URL('../dist/server/index.js', import.meta.url),
-  'const assets = ' + JSON.stringify(assets) + ';\n' + assets['/github-watch.js'].body + '\n' + worker);
+  'const assets = ' + JSON.stringify(assets) + ';\n' + assets['/github-watch.js'].body + '\n' + robotics + '\n' + worker);

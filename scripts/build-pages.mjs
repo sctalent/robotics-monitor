@@ -1,5 +1,6 @@
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import './build.mjs';
+import { recordRoboticsEvents } from './robotics-events.mjs';
 
 const { default: worker } = await import('../dist/server/index.js');
 
@@ -14,7 +15,8 @@ await writeFile(new URL('index.html', output), index.replace('<html lang="en">',
 await writeFile(new URL('.nojekyll', output), '');
 const shared = await readFile(new URL('github-watch.js', publicDir), 'utf8');
 const routes = await readFile(new URL('../worker.js', import.meta.url), 'utf8');
-await writeFile(new URL('pages-api.js', output), 'const assets = {};\n' + shared + '\n' + routes);
+const robotics = await readFile(new URL('../robotics.js', import.meta.url), 'utf8');
+await writeFile(new URL('pages-api.js', output), 'const assets = {};\n' + shared + '\n' + robotics + '\n' + routes);
 
 async function snapshot(name) {
   const response = await worker.fetch(new Request('https://build.openroboto-monitor.invalid/api/' + name));
@@ -39,4 +41,5 @@ async function snapshot(name) {
   console.warn('Snapshot temporarily unavailable: ' + name);
 }
 
-await Promise.all(['github-watch', 'weights'].map(snapshot));
+await Promise.all(['github-watch', 'weights', 'robotics'].map(snapshot));
+await recordRoboticsEvents({ output: destination, published: process.env.SN80_PAGES_URL, state: process.env.ROBOTICS_STATE_FILE });

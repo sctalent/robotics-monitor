@@ -6,8 +6,8 @@ import { promisify } from 'node:util';
 import { alertIdentity } from '../public/github-watch.js';
 
 const run = promisify(execFile);
-const dashboard = 'https://matedev01.github.io/openroboto-monitor/#github';
-const feed = new URL(process.env.SN80_DESKTOP_FEED || 'https://matedev01.github.io/openroboto-monitor/api-data/github-watch.json');
+const dashboard = 'https://sctalent.github.io/openroboto-monitor/#github';
+const feed = new URL(process.env.SN80_DESKTOP_FEED || 'https://sctalent.github.io/openroboto-monitor/api-data/github-watch.json');
 const storage = process.env.SN80_DESKTOP_STATE_DIR ||
   join(process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'openroboto-monitor');
 const filename = join(storage, 'github-alerts.json');

@@ -1,3 +1,4 @@
 dist/
+.state/
 node_modules/
 .openai/local/

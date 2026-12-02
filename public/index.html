@@ -20,6 +20,8 @@
       <a href="#submissions" data-page="submissions"><span data-icon="task"></span>Submissions</a>
       <a href="#emissions" data-page="emissions"><span data-icon="chart"></span>Emissions</a>
       <a href="#github" data-page="github"><span data-icon="git"></span>GitHub activity</a>
+      <p class="nav-label nav-group">ROBOTICS SUBNETS</p>
+      <a href="#robotics" data-page="robotics"><span data-icon="robot"></span>All robotics subnets</a>
     </nav>
     <div class="sidebar-footer">
       <p class="nav-label">NETWORK</p>
@@ -110,6 +112,24 @@
         </div>
         <div id="git-results"></div>
       </section>
+    </section>
+
+    <section id="robotics" class="view" hidden>
+      <div class="view-heading"><h1>Robotics subnets</h1><p>Competitions, champions, deadlines and chain state for Nepher (SN49), OpenRoboto (SN80), Swarm (SN124) and Unidroid (SN131).</p></div>
+      <div class="table-note robotics-meta" id="robotics-meta" role="status">Loading the robotics snapshot…</div>
+      <div class="subnet-grid" id="subnet-grid"></div>
+      <div class="overview-panels robotics-panels">
+        <section class="panel" aria-labelledby="robotics-events-title">
+          <div class="panel-heading"><div><h2 id="robotics-events-title">What changed</h2><p>New competitions, stage changes, new champions, deadlines within 24 hours, chain changes and source outages. Alerts also go to Telegram.</p></div></div>
+          <div class="table-controls"><div class="switcher" id="robotics-event-filter" aria-label="Event filter"></div></div>
+          <div id="robotics-events"></div>
+        </section>
+        <section class="panel" aria-labelledby="robotics-deadlines-title">
+          <div class="panel-heading"><div><h2 id="robotics-deadlines-title">Coming up</h2><p>The next scheduled step of every listed competition, soonest first.</p></div></div>
+          <div id="robotics-deadlines"></div>
+        </section>
+      </div>
+      <section class="panel section-block" id="subnet-detail"></section>
     </section>
 
     <footer class="footer"><span>Sources</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://openroboto.ai/#/docs" target="_blank" rel="noopener">OpenRoboto</a><a href="https://github.com/openroboto-ai" target="_blank" rel="noopener">GitHub</a></footer>
