@@ -48,7 +48,8 @@ export function who(entry) {
 }
 
 export const EVENT_KINDS = [['all', 'All'], ['alert', 'Alerts'], ['champion', 'Champions'], ['stage', 'Competitions'], ['deadline', 'Deadlines'],
-  ['discord', 'Announcements'], ['github', 'GitHub'], ['chain', 'Chain'], ['subnet', 'New subnets'], ['source', 'Sources']];
+  ['rules', 'Rule changes'], ['code', 'Code changes'], ['discord', 'Announcements'], ['github', 'GitHub'], ['chain', 'Chain'],
+  ['subnet', 'New subnets'], ['source', 'Sources']];
 
 export function matchesKind(event, kind) {
   if (kind === 'all') return true;

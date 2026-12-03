@@ -25,6 +25,7 @@ async function readUnidroid() {
         detail: item.status || null,
       })),
       entries: null,
+      rules: rulesOf({ brain: row.brain, simulation: row.simulation, robots: row.robots, podium_split: row.podium_split, fee_rao: row.fee_rao, test_mode: row.test_mode }),
       note: [row.simulation ? 'Simulator ' + row.simulation + '.' : '', fee == null ? '' : 'Entry fee ' + fee + ' TAO.',
         Array.isArray(row.podium_split) ? 'Podium split ' + row.podium_split.join(' / ') + '.' : '',
         row.accepting_submissions ? 'Accepting submissions.' : 'Not accepting submissions.'].filter(Boolean).join(' ') || null,

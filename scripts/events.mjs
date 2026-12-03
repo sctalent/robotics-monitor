@@ -1,6 +1,7 @@
 // Compares each run's snapshots with the previous run's and records change events.
 // Alerts go to Telegram; notices only appear on the page.
-import { alertIdentity } from '../public/lib/github.js';
+import { createHash } from 'node:crypto';
+import { alertIdentity, CODE_CATEGORIES } from '../public/lib/github.js';
 
 const KEEP_EVENTS = 500;
 const DEADLINE_WINDOW_MS = 24 * 3600_000;
@@ -16,6 +17,27 @@ function championKey(champion) {
 function championLabel(champion) {
   const who = champion.uid != null ? 'UID ' + champion.uid : champion.hotkey ? champion.hotkey.slice(0, 8) + '…' : 'unknown';
   return who + (Number.isFinite(champion.score) ? ' (score ' + champion.score.toFixed(4) + ')' : '');
+}
+
+// Long digests are shortened so a change reads on one line.
+function shortValue(value) {
+  if (value == null) return 'none';
+  const text = String(value);
+  return /^[0-9a-f]{32,}$/i.test(text) ? text.slice(0, 12) + '…' : text.length > 60 ? text.slice(0, 57) + '…' : text;
+}
+
+// Settings that differ between two runs' rules. Either side missing means the source could not say, so nothing is compared.
+export function rulesDiff(before, after) {
+  if (!before || !after || !Object.keys(before).length || !Object.keys(after).length) return [];
+  const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+  return keys.filter(key => before[key] !== after[key]).map(key => ({ key, from: before[key] ?? null, to: after[key] ?? null }));
+}
+
+function rulesTopic(changes) {
+  const keys = changes.map(change => change.key).join(' ');
+  if (/version|digest|sha|image|runtime|benchmark|revision|schema|interface|environment|robot|brain|simulation|scenes|wall_s|margin|phase2|task|eval|registr|manifest|base_|profile|contract/i.test(keys)) return 'runtime or evaluation settings';
+  if (/fee|split|share|reward|amount|points/i.test(keys)) return 'fees or reward split';
+  return 'settings';
 }
 
 // Keep the last good competition and chain data for a subnet whose source failed, and track how long each source has failed.
@@ -76,6 +98,15 @@ function overviewEvents(current, previous, add, now) {
           const to = [competition.status, competition.stage].filter(Boolean).join(' / ');
           add({ ...tag, id: base + ':stage:' + to, severity: 'alert', kind: 'stage', url: competition.url,
             title: competition.name + ' moved to ' + to, detail: 'Was ' + from + '.' });
+        }
+        const ruleChanges = rulesDiff(was.rules, competition.rules);
+        if (ruleChanges.length) {
+          const fingerprint = rules => createHash('sha256').update(JSON.stringify(rules)).digest('hex').slice(0, 12);
+          add({ ...tag, id: base + ':rules:' + fingerprint(was.rules) + '>' + fingerprint(competition.rules), severity: 'alert', kind: 'rules', url: competition.url,
+            title: competition.name + ': ' + rulesTopic(ruleChanges) + ' changed',
+            detail: ruleChanges.slice(0, 5).map(change => change.key + ' ' + shortValue(change.from) + ' → ' + shortValue(change.to)).join('; ') +
+              (ruleChanges.length > 5 ? '; and ' + (ruleChanges.length - 5) + ' more.' : '.'),
+            changes: ruleChanges.slice(0, 40) });
         }
         const oldKey = championKey(was.champion);
         const newKey = championKey(competition.champion);
@@ -145,16 +176,47 @@ function overviewEvents(current, previous, add, now) {
   }
 }
 
+function newChanges(now, before) {
+  const known = new Set((before?.changes || []).map(change => change.id));
+  return (now?.changes || []).filter(change => !known.has(change.id));
+}
+
+function codeEvent(change, tag) {
+  const base = { ...tag, id: 'code:' + change.id, kind: 'code', url: change.url, severity: change.alert ? 'alert' : 'notice' };
+  if (change.newRepo) return { ...base, title: 'New repository: ' + change.repo, detail: change.description || '' };
+  if (change.error) return { ...base, title: 'History rewritten on ' + change.repo + (change.branch ? '/' + change.branch : ''), detail: change.error };
+  const present = Object.keys(CODE_CATEGORIES).filter(key => change.categories?.[key]);
+  const important = present.filter(key => CODE_CATEGORIES[key].alert);
+  const commits = change.commitCount + (change.commitCount === 1 ? ' commit' : ' commits');
+  const what = [
+    change.rewritten ? 'history rewritten on ' + (change.branch || 'the default branch') : '',
+    important.length ? important.map(key => CODE_CATEGORIES[key].label).join(', ') + ' changed' : '',
+    change.versions?.length ? 'version ' + shortValue(change.versions[0].from) + ' → ' + shortValue(change.versions[0].to) : '',
+  ].filter(Boolean).join(' · ') || commits + ' (' + (present.map(key => CODE_CATEGORIES[key].label).join(', ') || 'no file changes') + ')';
+  const shown = change.files.filter(file => CODE_CATEGORIES[file.category].alert || !important.length).slice(0, 4);
+  const files = shown.map(file => file.path + ' +' + file.additions + '/−' + file.deletions).join('; ');
+  const more = change.filesTotal - shown.length;
+  return {
+    ...base, title: change.repo + ': ' + what + (what.startsWith(commits) ? '' : ' (' + commits + ')'),
+    detail: [files + (more > 0 ? '; ' + more + ' more file' + (more === 1 ? '' : 's') : ''),
+      change.commits?.[0] ? 'Latest: ' + change.commits[0].title + (change.commits[0].author ? ' (' + change.commits[0].author + ')' : '') : ''].filter(Boolean).join('. '),
+  };
+}
+
 function githubEvents(current, previous, subnets, add) {
   for (const subnet of subnets) {
     const now = current?.[subnet.github];
     const before = previous?.[subnet.github];
+    const tag = { netuid: subnet.netuid, subnet: subnet.name };
+    // What each push changed, read from its diff by the build (scripts/code-changes.mjs).
+    const changes = newChanges(now, before);
+    for (const change of changes) add(codeEvent(change, tag));
+    const diffed = new Set(changes.filter(change => !change.newRepo).map(change => change.repo));
     // A partial or missing snapshot on either side would make old items look new.
     if (!now?.data || !before?.data || now.stale || before.stale) continue;
     const seen = new Set(before.data.map(alertIdentity));
     const since = Date.parse(before.checkedAt) - 3600_000;
     const fresh = now.data.filter(row => !seen.has(alertIdentity(row)) && Date.parse(row.date) >= since);
-    const tag = { netuid: subnet.netuid, subnet: subnet.name };
     for (const row of fresh.filter(item => item.kind === 'releases')) {
       add({ ...tag, id: 'gh:' + alertIdentity(row), severity: 'alert', kind: 'github', url: row.url,
         title: 'New ' + (row.prerelease ? 'pre-release' : 'release') + ' in ' + row.repo + ': ' + row.title, detail: row.author ? 'By ' + row.author + '.' : '' });
@@ -165,6 +227,8 @@ function githubEvents(current, previous, subnets, add) {
       commits.get(row.repo).push(row);
     }
     for (const [repo, rows] of commits) {
+      // A push whose diff was read is already reported, with what it changed.
+      if (diffed.has(repo)) continue;
       add({ ...tag, id: 'gh:commits:' + subnet.github + '/' + repo + ':' + rows[0].sha, severity: 'notice', kind: 'github', url: rows[0].url,
         title: rows.length + (rows.length === 1 ? ' new commit in ' : ' new commits in ') + repo, detail: rows[0].title });
     }

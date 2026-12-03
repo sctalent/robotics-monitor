@@ -196,6 +196,8 @@ tbody tr:hover { background: #fbfaff; }
 .badge.important, .badge.alert { background: #ffecef; color: #9c354d; }
 .badge.owner, .badge.subnet { background: var(--accent-light); color: var(--accent-dark); }
 .badge.discord, .badge.github, .badge.partial { background: var(--amber-bg); color: var(--amber); }
+.badge.eval, .badge.tasks, .badge.runtime, .badge.config, .badge.guide { background: var(--amber-bg); color: var(--amber); }
+.badge.rules, .badge.rewritten { background: #ffecef; color: #9c354d; }
 .freshness { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 14px; }
 .stale-text { color: var(--amber); }
 .subnet-grid { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }

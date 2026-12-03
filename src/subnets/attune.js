@@ -16,6 +16,7 @@ function attuneLeaf(skill, leaf, detail) {
     const kpis = detail?.kpis || {};
     return {
       ...base, kind: 'Contribution', champion: null, leaders: [], entries: finite(kpis.contributors_round),
+      rules: rulesOf({ round_mode: leaf.round_mode, interval_s: leaf.interval_s, final_round: leaf.final_round, points_per_scene: leaf.points_per_scene }),
       note: [skill.summary, Number.isFinite(kpis.solved_round) ? kpis.solved_round + ' scenes solved this round' : '',
         Number.isFinite(kpis.waiting) ? kpis.waiting + ' waiting' : ''].filter(Boolean).join(' · ') || null,
     };
@@ -25,6 +26,12 @@ function attuneLeaf(skill, leaf, detail) {
   const current = (detail?.rounds || []).find(item => item.current);
   return {
     ...base, kind: 'King of the Hill',
+    // The evaluation settings come with the leaf's detail; without it there is nothing to compare.
+    rules: detail ? rulesOf({
+      scenes: detail.scenes, phase2_scenes: detail.phase2_scenes, wall_s: detail.wall_s, margin: detail.margin, phase2_eval: detail.phase2_eval,
+      rank_shares: detail.rank_shares, fee_tao: detail.fee?.tao, registries: detail.registries,
+      round_mode: leaf.round_mode, interval_s: leaf.interval_s, final_round: leaf.final_round,
+    }) : null,
     champion: king ? { uid: king.uid ?? null, hotkey: king.hotkey || null, score: finite(king.score), since: king.since_round != null ? 'round ' + king.since_round : null } : null,
     leaders: (detail?.ranks || []).slice(0, 5).map(row => ({
       rank: row.rank, uid: row.uid ?? null, hotkey: row.hotkey || null, score: finite(row.score),

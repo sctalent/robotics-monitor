@@ -5,6 +5,21 @@
 const ACTIVE_DAYS = 30;
 const MAX_REPOS = 8;
 
+// What a changed file is to a miner, in the order changes are listed. The build sorts files into these
+// (scripts/code-changes.mjs); a push touching any category marked alert is sent to Telegram.
+export const CODE_CATEGORIES = {
+  eval: { label: 'evaluation & scoring', alert: true },
+  tasks: { label: 'tasks & environments', alert: true },
+  runtime: { label: 'runtime & dependencies', alert: true },
+  config: { label: 'protocol & config', alert: true },
+  guide: { label: 'miner docs', alert: true },
+  code: { label: 'code', alert: false },
+  artifacts: { label: 'miner artifacts', alert: false },
+  docs: { label: 'docs', alert: false },
+  tests: { label: 'tests', alert: false },
+  ci: { label: 'CI', alert: false },
+};
+
 export function alertIdentity(row) {
   if (row.sha) return 'commit:' + row.org + '/' + row.repo + ':' + row.sha;
   return [row.kind, row.url, row.state || ''].join('|');
@@ -15,6 +30,7 @@ export function createGitHubReader(github) {
     return {
       org, repo, kind: 'commits', sha: row.sha, title: String(row.commit?.message || row.sha).split('\n')[0],
       url: row.html_url, author: row.author?.login || row.commit?.author?.name || null, date: row.commit?.committer?.date || row.commit?.author?.date,
+      parent: row.parents?.[0]?.sha || null,
     };
   }
 
@@ -50,6 +66,7 @@ export function createGitHubReader(github) {
     // Recently pushed repositories, and always the three latest so a quiet organisation still shows its history.
     const active = repos.filter(repo => !repo.archived && !repo.fork)
       .filter((repo, index) => index < 3 || Date.parse(repo.pushed_at) >= cutoff).slice(0, MAX_REPOS);
+    const heads = {};
     const [histories, search] = await Promise.all([
       Promise.allSettled(active.map(async repo => {
         const base = '/repos/' + encodeURIComponent(org) + '/' + encodeURIComponent(repo.name);
@@ -57,6 +74,8 @@ export function createGitHubReader(github) {
           github(base + '/commits?per_page=15'),
           github(base + '/releases?per_page=5'),
         ]);
+        // The first commit listed is the default branch's head; the build compares heads between runs.
+        heads[repo.name] = commits.data[0]?.sha || null;
         return [
           ...commits.data.map(row => commitRow(org, repo.name, row)),
           ...releases.data.filter(row => !row.draft).map(row => releaseRow(org, repo.name, row)),
@@ -72,6 +91,7 @@ export function createGitHubReader(github) {
       repos: repos.map(repo => ({
         name: repo.name, description: repo.description || null, url: repo.html_url, pushedAt: repo.pushed_at,
         stars: repo.stargazers_count, archived: Boolean(repo.archived), watched: active.some(item => item.name === repo.name),
+        branch: repo.default_branch || null, createdAt: repo.created_at || null, head: heads[repo.name] || null,
       })),
       data,
       incomplete: histories.some(result => result.status === 'rejected') || Boolean(search.error),

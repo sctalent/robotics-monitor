@@ -36,6 +36,30 @@ function finite(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+// Flattens the settings that define how a competition runs (runtime and benchmark versions, digests, images, fees,
+// splits) into { path: text }, so each run can compare them with the previous run's and alert on any change.
+// Per-miner maps (keys that are SS58 addresses) and paths matching `skip` are left out: they change as miners come and go.
+const RULES_LIMIT = 400;
+const SS58 = /^5[1-9A-HJ-NP-Za-km-z]{47}$/;
+
+function rulesOf(source, skip = null) {
+  const out = {};
+  let count = 0;
+  const walk = (value, path) => {
+    if (count >= RULES_LIMIT || value === undefined || (skip && path && skip.test(path))) return;
+    if (value === null || typeof value !== 'object' || (Array.isArray(value) && value.every(item => item === null || typeof item !== 'object'))) {
+      out[path] = (Array.isArray(value) ? value.join(', ') : String(value)).slice(0, 200);
+      count++;
+      return;
+    }
+    const keys = Object.keys(value);
+    if (!Array.isArray(value) && keys.length && keys.every(key => SS58.test(key))) return;
+    for (const key of keys) walk(value[key], Array.isArray(value) ? path + '[' + key + ']' : path ? path + '.' + key : key);
+  };
+  walk(source, '');
+  return count ? out : null;
+}
+
 async function cachedResponse(request, ttl, loader) {
   const key = request.url;
   const now = Date.now();

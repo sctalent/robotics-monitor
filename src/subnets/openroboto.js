@@ -14,8 +14,10 @@ async function readOpenRobotoTracks() {
   const rows = competitions.data.data;
   const list = ego?.data.data && !rows.some(row => row.id === ego.data.data.id) ? [...rows, ego.data.data] : rows;
   return {
-    data: list.map(({ id, track, seq, label, adapter, status, base_model_family, submit_opens_at, submit_closes_at, champion, submission_count }) => ({
+    data: list.map(({ id, track, seq, label, adapter, status, base_model_family, submit_opens_at, submit_closes_at, champion, submission_count,
+      base_repo, base_revision, benchmark, manifest_sha256, params }) => ({
       id, track, seq, label, adapter, status, base_model_family, submit_opens_at, submit_closes_at, champion, submission_count,
+      base_repo, base_revision, benchmark, manifest_sha256, params,
     })),
   };
 }
@@ -114,6 +116,10 @@ async function readOpenRoboto() {
       schedule: schedule([['Submissions open', season.submit_opens_at], ['Submissions close', season.submit_closes_at]]),
       champion, leaders, entries: finite(season.submission_count),
       note: open.length ? null : 'No season is open. Showing the most recent one.',
+      // Runtime, robot and scene versions and digests, the benchmark, base model and fees; panel teams change as authors join.
+      rules: rulesOf({ adapter: season.adapter, base_model_family: season.base_model_family, base_repo: season.base_repo,
+        base_revision: season.base_revision, benchmark: season.benchmark, manifest_sha256: season.manifest_sha256, params: season.params },
+      /^params\.panel_dispatch\.groups(\.|$)/),
     };
   }));
   return { competitions };

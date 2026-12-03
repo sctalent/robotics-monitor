@@ -35,6 +35,7 @@ Chain data, miners, GitHub, Discord, events and alerts then work for it with no 
 | `src/overview.js`, `src/routes.js` | The all-subnets snapshot and the API routes |
 | `scripts/build-pages.mjs` | Builds the site and takes each run's snapshots |
 | `scripts/events.mjs` | Compares snapshots and records events |
+| `scripts/code-changes.mjs` | Reads and sorts the diff of each new push |
 | `scripts/discord.mjs` | Reads team posts from the Discord archive |
 | `scripts/send-telegram.mjs` | Sends a run's alerts to Telegram |
 | `scripts/desktop-watch.mjs` | Linux desktop alerts from the published event log |
@@ -61,8 +62,29 @@ Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price re
 
 Each run compares its snapshots with the previous run's, kept in the Actions cache.
 
-- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions, stage changes, new champions, scheduled steps within 24 hours, important team announcements, new GitHub releases, and sources failing for 30 minutes.
-- **Notices** appear on the page only: other team posts, new commits, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
+- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions, stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
+- **Notices** appear on the page only: other team posts, other code changes, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
+
+### Rule changes
+
+Each adapter gives every competition a `rules` map (`rulesOf()` in `src/core.js`): the settings that define how it runs. A run that sees any of them change sends an alert with the old and new values.
+
+| Subnet | Compared |
+|---|---|
+| SN49 Nepher | Task name and version, task and evaluator repositories, tournament type, reward split |
+| SN58 Attune | Scenes, phase 2 scenes and checks, wall time, margin, rank shares, fee, registries, round length and mode |
+| SN80 OpenRoboto | Everything in the season's `params` (task runtime, robot, scene, control and execution profile versions and digests, fees), the benchmark, base model and revision, manifest digest. Panel team assignments are left out. |
+| SN124 Swarm | Benchmark version, score schema, interface versions, environments and skills per family |
+| SN131 Unidroid | Brain, simulator, robots, fee, podium split, test mode |
+
+### Code changes
+
+When a repository's default-branch head moves, the build reads the diff of the whole push with one compare request (`scripts/code-changes.mjs`, at most 15 per run; the rest wait for the next run). Each file is sorted into a category by its path:
+
+- **Alert categories:** evaluation and scoring, tasks and environments (including robot and scene assets), runtime and dependencies (Dockerfiles, requirements, lock files, image pins), protocol and config, and miner docs (READMEs, top-level and `docs/` pages).
+- **Notice categories:** code, docs, tests, CI, and miner artifacts (files under a `uid44/` or hotkey folder, such as published champions).
+
+A version bump in the diff and rewritten history (a force-push) are alerts too. Last seen heads are kept per repository while it is quiet, so a push to a repository that later becomes active again is still read in full. Each subnet's GitHub tab lists the recent changes with their categories.
 
 The first run without earlier state only sets the baseline. Alerts are sent after a successful deploy, and the state is saved only after they are sent, so a failed run repeats its alerts instead of losing them.
 

@@ -1,6 +1,12 @@
 // SN124 Swarm: King of the Hill per family. The old api.swarm124.com is closed; the site serves the same data under /api.
 const SWARM = 'https://swarm124.com/api';
 
+// Benchmark version, score schema, interface versions, environments and skills: everything but names and states.
+function familyRules(family) {
+  const { family_id, name, description, display, family_state, emissions_state, ...rest } = family;
+  return rulesOf(rest);
+}
+
 async function readSwarm() {
   // family_metadata only describes the families of the returned rows, so ask for enough rows to see every family.
   const { data: catalog } = await upstream(SWARM + '/leaderboard?page_size=100', 'Swarm');
@@ -30,6 +36,7 @@ async function readSwarm() {
       })),
       entries: finite(board?.data.total),
       note: family.description || null,
+      rules: familyRules(family),
     };
   }));
   const archived = families.length - active.length;

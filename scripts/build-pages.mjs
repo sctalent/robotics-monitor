@@ -6,9 +6,12 @@ import { dirname } from 'node:path';
 import './build.mjs';
 import { serverSource } from './bundle.mjs';
 import { appendEvents, detectEvents, mergeOverview } from './events.mjs';
+import { readCodeChanges } from './code-changes.mjs';
 import { githubSnapshotName, SUBNETS } from '../public/lib/subnets.js';
 
 const GITHUB_REFRESH_MS = 9.5 * 60_000;
+// Compare requests per run, across organisations. A push over the cap is read on a later run.
+const CODE_COMPARE_BUDGET = 15;
 const published = process.env.MONITOR_PAGES_URL;
 const stateFile = process.env.MONITOR_STATE_FILE;
 const output = new URL('../dist/pages/', import.meta.url);
@@ -90,6 +93,16 @@ const [overview, weights, github, discord, details] = await Promise.all([
   Promise.all(SUBNETS.filter(subnet => subnet.details).map(async subnet => [subnet.netuid,
     await route('/api/details?netuid=' + subnet.netuid).catch(error => stale(previous.details?.[subnet.netuid], error))])).then(Object.fromEntries),
 ]);
+
+// Read the diff of every push since the previous snapshot, for organisations refreshed in this run.
+const budget = { left: CODE_COMPARE_BUDGET };
+for (const subnet of SUBNETS) {
+  const snapshot = github[subnet.github];
+  const before = previous.github?.[subnet.github];
+  if (!snapshot || snapshot.stale || snapshot === before) continue;
+  github[subnet.github] = await readCodeChanges({ org: subnet.github, current: snapshot, previous: before, at: now, budget,
+    token: process.env.MONITOR_GITHUB_TOKEN });
+}
 
 const merged = overview && !overview.stale ? mergeOverview(overview, previous.overview, now) : overview;
 const current = { overview: merged, github, discord };

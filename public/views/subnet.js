@@ -1,5 +1,6 @@
 // One page per subnet, the same for every subnet: competitions, miners and emissions, GitHub and announcements.
 // Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
+import { CODE_CATEGORIES } from '../lib/github.js';
 import { subnetByNetuid, tabsOf } from '../lib/subnets.js';
 import { note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
@@ -186,6 +187,31 @@ function competitionsBody(netuid) {
 
 const GIT_KINDS = [['all', 'All'], ['commits', 'Commits'], ['releases', 'Releases'], ['pulls', 'Pull requests'], ['issues', 'Issues']];
 
+// What each recent push changed, from the build's diff of every moved branch head (scripts/code-changes.mjs).
+function codeChanges(feed) {
+  const changes = (feed.changes || []).filter(change => !ui.repo || change.repo === ui.repo).slice(0, 10);
+  if (!changes.length) return '';
+  const order = Object.keys(CODE_CATEGORIES);
+  return '<h3 class="split-heading">Code changes</h3><div class="table-note">Each push to a default branch, read from its diff and sorted by what it touches. ' +
+    'Pushes that touch evaluation, tasks, runtime, protocol or config, miner docs or a version, and rewritten history, are sent as alerts.</div>' +
+    '<ul class="activity-list">' + changes.map(change => {
+      const categories = order.filter(key => change.categories?.[key]);
+      const title = change.newRepo ? 'New repository: ' + change.repo
+        : change.error ? 'History rewritten on ' + change.repo
+        : change.repo + ': ' + change.commitCount + (change.commitCount === 1 ? ' commit' : ' commits') + ', ' + change.filesTotal + (change.filesTotal === 1 ? ' file' : ' files') +
+          ' (+' + number.format(change.additions) + '/−' + number.format(change.deletions) + ')';
+      const files = (change.files || []).filter(file => CODE_CATEGORIES[file.category]?.alert).slice(0, 5)
+        .map(file => file.path + ' +' + file.additions + '/−' + file.deletions);
+      const meta = [change.branch, change.from && change.to ? change.from.slice(0, 7) + '…' + change.to.slice(0, 7) : null,
+        ...(change.versions || []).slice(0, 2).map(v => v.key + ' ' + (v.from ?? 'none') + ' → ' + v.to), change.error || change.description,
+        files.length ? files.join(' · ') : null, change.commits?.[0]?.title ? 'Latest: ' + change.commits[0].title : null].filter(Boolean).join(' · ');
+      return '<li><span class="row-icon" data-color="' + (change.alert ? 'amber' : 'violet') + '">' + icon('commit') + '</span><div>' + link(change.url, title) +
+        '<small class="activity-meta">' + escape(meta) + '</small></div><div class="activity-tail">' +
+        (change.rewritten ? badge('rewritten', 'History rewritten') + ' ' : '') +
+        categories.map(key => badge(key, CODE_CATEGORIES[key].label)).join(' ') + '<small>' + when(change.at) + '</small></div></li>';
+    }).join('') + '</ul><h3 class="split-heading">Activity</h3>';
+}
+
 function githubBody(meta) {
   const key = 'github-' + meta.github;
   const feed = state.data[key];
@@ -208,7 +234,7 @@ function githubBody(meta) {
       (repo.watched ? '' : ' (quiet)') + '</option>').join('') + '</select></label><div class="switcher">' + switcher(GIT_KINDS, ui.kind, 'git-kind') + '</div></div>' +
     '<div class="table-note">' + repos.length + ' public repositories · commits and releases from the ' + repos.filter(repo => repo.watched).length +
     ' most recently active (pushed in the last ' + (feed.activeDays || 30) + ' days, and always the three latest) · issues and pull requests across the organisation · checked ' +
-    escape(relative(feed.checkedAt)) + '.' + (feed.incomplete ? ' Some repositories could not be read this time.' : '') + '</div>' + list +
+    escape(relative(feed.checkedAt)) + '.' + (feed.incomplete ? ' Some repositories could not be read this time.' : '') + '</div>' + codeChanges(feed) + list +
     (rows.length > size ? pager('git-page', (start + 1) + '–' + Math.min(rows.length, start + size) + ' of ' + rows.length, start > 0, start + size < rows.length) : '');
 }
 

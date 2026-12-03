@@ -39,6 +39,8 @@ async function readNepher() {
           detail: Number.isFinite(item.reward_share) ? Math.round(item.reward_share * 100) + '% of reward' : null,
         })),
         entries: null,
+        rules: rulesOf({ task_name: row.task_name, task_version: row.task_version, task_gh: row.task_gh, eval_gh: row.eval_gh,
+          tournament_type: row.tournament_type, reward_split_ratios: row.reward_split_ratios }),
         note: 'The live leaderboard needs a Nepher account. Winners appear once the tournament is decided.' +
           (Array.isArray(row.reward_split_ratios) ? ' Reward split ' + row.reward_split_ratios.join(' / ') + '.' : ''),
       };
