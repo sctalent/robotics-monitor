@@ -27,7 +27,9 @@ const SCENE_ASSETS = /\.(urdf|mjcf|usda?|usdc|usdz|obj|stl|glb|gltf|xacro)$/;
 const CONFIG = /(protocol|synapse|config|settings|constants?|params|hyperparam|schema)/;
 const CONFIG_FILES = /\.(ya?ml|toml|json|ini|cfg)$|^\.env/;
 const LOCK_FILES = /(^|\/)(package-lock\.json|uv\.lock|poetry\.lock|yarn\.lock|pnpm-lock\.yaml|cargo\.lock|go\.sum|flake\.lock)$/i;
-const VERSION_LINE = /^([+-])\s*["']?(__version__|version|spec_version|protocol_version|benchmark_version|api_version|runtime_version|image_tag)["']?\s*[:=]\s*["']?([\w.+-]+)/i;
+// A version assignment: `version = "1.2"`, `version: str = "1.2"`, `"version": "1.2"`, `version: 1.2`. The value must be quoted
+// or look like a version, so `version = str(info.get(...))` in ordinary code is not taken for one.
+const VERSION_LINE = /^([+-])\s*["']?(__version__|version|spec_version|protocol_version|benchmark_version|api_version|runtime_version|image_tag)["']?\s*(?::\s*[A-Za-z_][\w.[\]]*\s*)?[:=]\s*(["']?)([\w.+-]+)/i;
 const IMAGE_PIN = /@sha256:[0-9a-f]{12}|\b(ghcr\.io|docker\.io|nvcr\.io|quay\.io|public\.ecr\.aws)\/[\w./-]+:[\w.-]+|^[+-]\s*FROM\s+\S+/i;
 
 export function classify(path) {
@@ -60,7 +62,7 @@ export function scanPatch(path, patch) {
   for (const line of patch.split('\n')) {
     if (line.startsWith('+++') || line.startsWith('---')) continue;
     const match = line.match(VERSION_LINE);
-    if (match) (match[1] === '+' ? added : removed).set(match[2].toLowerCase(), match[3]);
+    if (match && (match[3] || /^v?\d/i.test(match[4]))) (match[1] === '+' ? added : removed).set(match[2].toLowerCase(), match[4]);
     if (/^[+-]/.test(line) && IMAGE_PIN.test(line)) found.image = true;
   }
   for (const [key, to] of added) {
