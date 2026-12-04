@@ -65,6 +65,10 @@ Each run compares its snapshots with the previous run's, kept in the Actions cac
 - **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions (seasons, challenges, families, skills, tournaments; a new kind is called a new track), stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
 - **Notices** appear on the page only: other team posts, other code changes, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
 
+### How fast alerts arrive
+
+A run starts every 5 minutes (cron-job.org) and takes about 2 minutes; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every other run (every 10 minutes). So most alerts arrive 5 to 10 minutes after the change, GitHub ones up to 15. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
+
 ### New seasons, challenges and tracks
 
 Adapters list every competition that has not ended, upcoming ones included (OpenRoboto seasons not yet open, Swarm families not yet paying, Attune skills with announced rounds), so a new one alerts as soon as it is published, with its opening time when the source gives one. When it opens, the stage change alerts again, and an opening step within 24 hours alerts as a deadline. A top-level team post on Discord that announces something opening ("new season", "track is live", "submissions are open") is an alert on its own.
@@ -88,7 +92,7 @@ When a repository's default-branch head moves, the build reads the diff of the w
 - **Alert categories:** evaluation and scoring, tasks and environments (including robot and scene assets), runtime and dependencies (Dockerfiles, requirements, lock files, image pins), protocol and config, and miner docs (READMEs, top-level and `docs/` pages).
 - **Notice categories:** code, docs, tests, CI, and miner artifacts (files under a `uid44/` or hotkey folder, such as published champions).
 
-A version bump in the diff and rewritten history (a force-push) are alerts too. Last seen heads are kept per repository while it is quiet, so a push to a repository that later becomes active again is still read in full. Each subnet's GitHub tab lists the recent changes with their categories.
+A version bump in the diff and rewritten history (a force-push) are alerts too. When several repositories of one subnet change the same kinds of files in one run (a docs sweep across the organisation), they are sent as one alert listing the repositories. Last seen heads are kept per repository while it is quiet, so a push to a repository that later becomes active again is still read in full. Each subnet's GitHub tab lists the recent changes with their categories.
 
 The first run without earlier state only sets the baseline. Alerts are sent after a successful deploy, and the state is saved only after they are sent, so a failed run repeats its alerts instead of losing them.
 

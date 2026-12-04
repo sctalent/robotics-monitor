@@ -186,6 +186,34 @@ function newChanges(now, before) {
   return (now?.changes || []).filter(change => !known.has(change.id));
 }
 
+// The categories a change is reported under: the alerting ones it touches, or all of them when none alert.
+function changeKinds(change) {
+  const present = Object.keys(CODE_CATEGORIES).filter(key => change.categories?.[key]);
+  const important = present.filter(key => CODE_CATEGORIES[key].alert);
+  return { present, important, labels: (important.length ? important : present).map(key => CODE_CATEGORIES[key].label) };
+}
+
+// Pushes with nothing that needs its own line (no rewrite, version or new repository) are grouped when several
+// repositories of one subnet changed the same kinds of files in one run, such as a docs sweep across the organisation.
+function groupable(change) {
+  return !change.newRepo && !change.error && !change.rewritten && !change.versions?.length;
+}
+
+function groupEvent(changes, tag, org) {
+  const { important, labels } = changeKinds(changes[0]);
+  const commits = changes.reduce((sum, change) => sum + (change.commitCount || 0), 0);
+  const ids = changes.map(change => change.id).sort().join(',');
+  return {
+    ...tag, id: 'code:group:' + createHash('sha256').update(ids).digest('hex').slice(0, 16), kind: 'code',
+    url: 'https://github.com/' + org, severity: changes.some(change => change.alert) ? 'alert' : 'notice',
+    title: (labels.join(', ') || 'files') + (important.length ? ' changed' : ' updated') + ' in ' + changes.length + ' repositories (' +
+      commits + (commits === 1 ? ' commit' : ' commits') + ')',
+    detail: changes.map(change => change.repo + ' +' + change.additions + '/−' + change.deletions).join('; ') +
+      (changes[0].commits?.[0] ? '. Latest: ' + changes[0].commits[0].title + (changes[0].commits[0].author ? ' (' + changes[0].commits[0].author + ')' : '') : ''),
+    repos: changes.map(change => ({ repo: change.repo, url: change.url })),
+  };
+}
+
 function codeEvent(change, tag) {
   const base = { ...tag, id: 'code:' + change.id, kind: 'code', url: change.url, severity: change.alert ? 'alert' : 'notice' };
   if (change.newRepo) return { ...base, title: 'New repository: ' + change.repo, detail: change.description || '' };
@@ -215,7 +243,14 @@ function githubEvents(current, previous, subnets, add) {
     const tag = { netuid: subnet.netuid, subnet: subnet.name };
     // What each push changed, read from its diff by the build (scripts/code-changes.mjs).
     const changes = newChanges(now, before);
-    for (const change of changes) add(codeEvent(change, tag));
+    const groups = new Map();
+    for (const change of changes) {
+      if (!groupable(change)) { add(codeEvent(change, tag)); continue; }
+      const key = String(change.alert) + ':' + changeKinds(change).labels.join(',');
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(change);
+    }
+    for (const group of groups.values()) add(group.length > 1 ? groupEvent(group, tag, subnet.github) : codeEvent(group[0], tag));
     const diffed = new Set(changes.filter(change => !change.newRepo).map(change => change.repo));
     // A partial or missing snapshot on either side would make old items look new.
     if (!now?.data || !before?.data || now.stale || before.stale) continue;
