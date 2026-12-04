@@ -166,11 +166,12 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
     priceDayAgo: finite(prices?.dayAgo), priceWeekAgo: finite(prices?.weekAgo),
     priceChange1d: change(prices?.dayAgo),
     priceChange7d: change(prices?.weekAgo),
-    // Share of the TAO emitted per block across all subnets, not Metagraphed's emission_share.
+    // The TAO injected into the pool as a share of all TAO emitted per block (Taostats' "Injected %"), not
+    // Metagraphed's emission_share.
     emissionShare: finite(taoShare),
-    shareBasis: 'tao-emission',
-    taoPerBlock: taoEmission(economy),
-    taoInPerBlock: finite(economy?.tao_in_emission_tao),
+    shareBasis: 'injected-of-emitted',
+    taoPerBlock: finite(economy?.tao_in_emission_tao),
+    excessPerBlock: finite(economy?.excess_tao),
     poolTao: finite(economy?.tao_in_pool_tao),
     registrationCost: finite(economy?.registration_cost_tao),
     registrationAllowed: economy?.registration_allowed ?? null,
@@ -197,19 +198,14 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
   };
 }
 
-// The TAO a subnet is emitted per block: what goes straight into its pool (SubnetTaoInEmission) plus the excess
-// (SubnetExcessTao), the part above what the pool takes at the current price. Together they share out the whole
-// block emission; tao_in alone leaves out most of it (0.19 of 0.5 τ on 4 Dec 2026) and skews every share.
-function taoEmission(row) {
-  if (!row) return null;
-  const parts = [row.tao_in_emission_tao, row.excess_tao].map(value => value > 0 ? value : 0);
-  return Number.isFinite(row.tao_in_emission_tao) ? parts[0] + parts[1] : null;
-}
-
-// Each subnet's share of the TAO emitted per block across every subnet.
+// Each subnet's injected TAO (SubnetTaoInEmission) as a share of all the TAO emitted per block. A block's emission is
+// what every subnet gets injected into its pool plus its excess (SubnetExcessTao), so these shares add up to less
+// than 100%: on 4 Dec 2026 only 0.19 of the 0.5 τ per block was injected.
 function taoShares(subnets) {
-  const total = (subnets || []).reduce((sum, row) => sum + (taoEmission(row) || 0), 0);
-  return new Map((subnets || []).map(row => [row.netuid, total > 0 ? (taoEmission(row) || 0) / total : null]));
+  const amount = value => value > 0 ? value : 0;
+  const total = (subnets || []).reduce((sum, row) => sum + amount(row.tao_in_emission_tao) + amount(row.excess_tao), 0);
+  return new Map((subnets || []).map(row => [row.netuid,
+    total > 0 && Number.isFinite(row.tao_in_emission_tao) ? amount(row.tao_in_emission_tao) / total : null]));
 }
 
 // The on-chain roles of a metagraph row, from what it earns: incentive makes it a miner (the burn UID's is burned),

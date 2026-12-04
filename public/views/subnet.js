@@ -279,8 +279,8 @@ function header(meta) {
   const chain = chainOf(meta.netuid);
   const facts = [
     ['Alpha price', Number.isFinite(chain.price) ? spotFormat.format(chain.price) + ' τ' : '—', '1 d ' + signedShare(chain.priceChange1d) + ' · 7 d ' + signedShare(chain.priceChange7d)],
-    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ emitted per block (' + tao(chain.taoPerBlock * 7200) + ' a day)' +
-      (Number.isFinite(chain.taoInPerBlock) && chain.taoInPerBlock < chain.taoPerBlock ? ', ' + tao(chain.taoInPerBlock * 7200) + ' of it straight into the pool' : '') : ''],
+    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block injected into the pool (' + tao(chain.taoPerBlock * 7200) + ' a day)' +
+      (chain.excessPerBlock > 0 ? ' · ' + tao(chain.excessPerBlock * 7200) + ' a day more as excess' : '') : ''],
     ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
     ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.uids ?? '—') + ' UIDs', (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators earning dividends'],
     ['Miner emission / day', tao(minerTaoPerDay(chain)), (chain.minerBurnedFraction > 0 ? 'unburned, of ' + tao(minerPoolTaoPerDay(chain)) + ' (' + share(chain.minerBurnedFraction) + ' burned) · ' : '') +

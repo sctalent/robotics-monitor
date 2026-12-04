@@ -60,7 +60,7 @@ Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match T
 |---|---|
 | Alpha price | Spot price at the finalized block (alpha price precompile) |
 | 1 d / 7 d change | Price now against the price 7200 and 50400 blocks earlier, read from an archive node by the build |
-| Emission share | The TAO emitted to the subnet per block (`tao_in` plus `excess_tao`), as a share of all subnets' (Metagraphed's own `emission_share` is a different measure) |
+| Emission share | The TAO injected into the subnet's pool per block (`tao_in`), as a share of all TAO emitted per block (`tao_in` plus `excess_tao` over all subnets): Taostats' "Injected %" (Metagraphed's own `emission_share` is a different measure) |
 | α / epoch per UID | The chain's last-epoch emission to the hotkey: mining incentive plus validator dividends |
 | Miner emission | Subnet totals: the miners' 41% of a day's alpha at the spot price, less the burned part. Per UID: its mining part of the last epoch (incentive × the miner pool), whatever its permit |
 | Per day | Last epoch × 20 (360-block tempo, 7200 blocks a day) |
