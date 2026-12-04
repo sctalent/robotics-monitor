@@ -58,7 +58,7 @@ Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price re
 
 ## Updates and alerts
 
-`.github/workflows/pages.yml` builds and deploys the site. GitHub runs scheduled workflows late and rarely on free accounts, so an external scheduler (cron-job.org) starts the workflow every 5 minutes through `workflow_dispatch`, with a fine-grained token that has only Actions read and write on this repository. The workflow's own schedule is a fallback.
+`.github/workflows/pages.yml` builds and deploys the site. GitHub runs scheduled workflows late and rarely on free accounts (one scheduled run in the first two days), so an external scheduler starts the workflow every 5 minutes through `workflow_dispatch`. Today that is a systemd user timer on the maintainer's always-on machine (`robotics-monitor-dispatch.timer`, running `~/.local/bin/robotics-monitor-dispatch` with the machine's `gh` login); it skips a cycle while a run is queued or in progress. Any scheduler that can POST to the workflow's `dispatches` endpoint with a token holding Actions read and write works the same way (cron-job.org, for one). The workflow's own schedule is a fallback.
 
 Each run compares its snapshots with the previous run's, kept in the Actions cache.
 
@@ -67,7 +67,7 @@ Each run compares its snapshots with the previous run's, kept in the Actions cac
 
 ### How fast alerts arrive
 
-A run starts every 5 minutes (cron-job.org) and takes about 2 minutes; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every other run (every 10 minutes). So most alerts arrive 5 to 10 minutes after the change, GitHub ones up to 15. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
+A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every other run (every 10 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 11. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
 
 ### New seasons, challenges and tracks
 
