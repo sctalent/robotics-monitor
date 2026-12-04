@@ -10,11 +10,16 @@ const EXCERPT = 700;
 // Roles are stored as a JSON string ('["Owner","Subnet"]'); the pattern also matches a plain array element.
 const TEAM_ROLES = /(^|")(Owner|Subnet)("|$)/;
 // Words that usually mark a post miners need to act on. Two different hits in a top-level post make it important.
-const KEYWORDS = /\b(announc\w*|releas\w*|launch\w*|deadline|season|rotation|epoch|scor(?:e|es|ing)|rules?|version|v\d+(?:\.\d+)+|breaking|halt\w*|pause\w*|resum\w*|reset|payouts?|rewards?|burn\w*|regist\w*|validators?|bug|fix(?:ed|es)?|deploy\w*|migrat\w*|maintenance|downtime|upgrad\w*|competition|challenge|tournament|leaderboard|benchmark)\b/gi;
+const KEYWORDS = /\b(tracks?|phase|kick\w*off|announc\w*|releas\w*|launch\w*|deadline|season|rotation|epoch|scor(?:e|es|ing)|rules?|version|v\d+(?:\.\d+)+|breaking|halt\w*|pause\w*|resum\w*|reset|payouts?|rewards?|burn\w*|regist\w*|validators?|bug|fix(?:ed|es)?|deploy\w*|migrat\w*|maintenance|downtime|upgrad\w*|competition|challenge|tournament|leaderboard|benchmark)\b/gi;
+
+// A post announcing that something opens: "Season 2 is live", "new track", "challenge opens Monday", "submissions are open".
+const OPENING = /\b(new|next|upcoming)\s+(season|track|challenge|competition|tournament|family|task|phase|round|skill)s?\b|\b(season|track|challenge|competition|tournament|family|phase|round|skill|submissions?)\b[^.!?\n]{0,40}\b(is|are|now|will be|goes|go)?\s*(open(s|ed|ing)?|live|launch(es|ed|ing)?|start(s|ed|ing)?)\b/i;
 
 function classify(content, topLevel) {
   const hits = [...new Set((content.match(KEYWORDS) || []).map(word => word.toLowerCase()))];
-  return { keywords: hits.slice(0, 6), important: topLevel && content.length >= 120 && hits.length >= 2 };
+  const opening = OPENING.test(content);
+  if (opening) hits.unshift('opening');
+  return { keywords: [...new Set(hits)].slice(0, 6), important: topLevel && ((content.length >= 120 && hits.length >= 2) || (opening && content.length >= 30)) };
 }
 
 async function latestDatabase(client, requested) {

@@ -94,8 +94,10 @@ async function readOpenRobotoSettlement(id) {
 async function readOpenRoboto() {
   const { data: seasons } = await readOpenRobotoTracks();
   const open = seasons.filter(row => ['active', 'live', 'open'].includes(row.status));
+  // Open seasons and announced ones that have not opened yet; with neither, the most recent season.
+  const current = seasons.filter(row => !ended(row.status));
   const latest = [...seasons].sort((a, b) => b.id - a.id);
-  const shown = open.length ? open : latest.slice(0, 1);
+  const shown = current.length ? current : latest.slice(0, 1);
   const competitions = await Promise.all(shown.map(async season => {
     let leaders = [];
     if (['sim', 'real'].includes(season.track)) {
@@ -112,10 +114,10 @@ async function readOpenRoboto() {
     return {
       id: String(season.id), name: season.label,
       kind: ({ sim: 'Simulation', real: 'Real robot', task: 'Task authoring', data: 'Egocentric data' })[season.track] || season.track,
-      status: season.status, stage: open.length ? 'open' : 'latest season', url: 'https://openroboto.ai/',
+      status: season.status, stage: open.includes(season) ? 'open' : current.includes(season) ? 'upcoming' : 'latest season', url: 'https://openroboto.ai/',
       schedule: schedule([['Submissions open', season.submit_opens_at], ['Submissions close', season.submit_closes_at]]),
       champion, leaders, entries: finite(season.submission_count),
-      note: open.length ? null : 'No season is open. Showing the most recent one.',
+      note: current.length ? (open.includes(season) ? null : 'Announced; not open for submissions yet.') : 'No season is open. Showing the most recent one.',
       // Runtime, robot and scene versions and digests, the benchmark, base model and fees; panel teams change as authors join.
       rules: rulesOf({ adapter: season.adapter, base_model_family: season.base_model_family, base_repo: season.base_repo,
         base_revision: season.base_revision, benchmark: season.benchmark, manifest_sha256: season.manifest_sha256, params: season.params },

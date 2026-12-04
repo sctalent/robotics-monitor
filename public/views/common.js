@@ -1,6 +1,12 @@
 // Pieces shared by the overview, the events page and the subnet pages.
 import { overviewOf, state } from '../lib/store.js';
+import { EPOCHS_PER_DAY } from '../lib/subnets.js';
 import { badge, date, empty, escape, keyCell, link, relative, score, short, table, when } from '../lib/ui.js';
+
+// What all miners together earn in a day at the last epoch's rate, in TAO at the snapshot's spot price.
+export function minerTaoPerDay(chain) {
+  return Number.isFinite(chain?.minerEmission) && Number.isFinite(chain?.price) ? chain.minerEmission * EPOCHS_PER_DAY * chain.price : null;
+}
 
 // The on-chain role of a metagraph row: the owner hotkey can also hold a validator permit.
 export function rolesOf(row, ownerHotkey) {

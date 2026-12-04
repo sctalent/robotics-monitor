@@ -48,7 +48,9 @@ function attuneLeaf(skill, leaf, detail) {
 
 async function readAttune() {
   const { data: skills } = await upstream(VECTOR + '/v1/skills', 'Attune');
-  const active = (Array.isArray(skills) ? skills : []).filter(skill => skill.active !== false);
+  // Active skills, and inactive ones whose rounds are announced but not started, so a new skill alerts early.
+  const active = (Array.isArray(skills) ? skills : []).filter(skill => skill.active !== false ||
+    (skill.leaves || []).some(leaf => /^(upcoming|scheduled|pending|planned|announced)/i.test(leaf.status || '')));
   const competitions = await Promise.all(active.flatMap(skill => (skill.leaves || []).map(async leaf => {
     const detail = await upstream(VECTOR + '/v1/skills/' + encodeURIComponent(skill.id) + '/' + encodeURIComponent(leaf.kind), 'Attune')
       .then(result => result.data, () => null);

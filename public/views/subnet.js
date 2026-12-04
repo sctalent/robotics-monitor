@@ -1,13 +1,13 @@
 // One page per subnet, the same for every subnet: competitions, miners and emissions, GitHub and announcements.
 // Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
 import { CODE_CATEGORIES } from '../lib/github.js';
-import { subnetByNetuid, tabsOf } from '../lib/subnets.js';
+import { EPOCHS_PER_DAY, subnetByNetuid, tabsOf } from '../lib/subnets.js';
 import { note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
-import { competitionBlock } from './common.js';
+import { competitionBlock, minerTaoPerDay } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
 import { freshness } from './overview.js';
@@ -35,6 +35,7 @@ function spotQuote(netuid) {
 }
 
 function taoValue(alpha, quote) { return Number.isFinite(alpha) && quote ? alpha * quote.spotPrice : null; }
+function perDay(alpha) { return Number.isFinite(alpha) ? alpha * EPOCHS_PER_DAY : null; }
 
 function roles(netuid, row) {
   const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || overviewOf(netuid)?.chain?.ownerHotkey;
@@ -110,6 +111,12 @@ function minersMount(body, netuid) {
   body.querySelector('#csv').addEventListener('click', () => exportCsv(netuid));
 }
 
+// Last-epoch emission, and the same rate over a day, in alpha and in TAO at the spot price.
+const EMISSION_HEADERS = [['α / epoch'], ['TAO / epoch'], ['α / day'], ['TAO / day']];
+function emissionCells(alpha, quote) {
+  return [[amt(alpha)], [amt(taoValue(alpha, quote))], [amt(perDay(alpha))], ['<strong>' + amt(taoValue(perDay(alpha), quote)) + '</strong>']];
+}
+
 function minersUpdate(netuid) {
   document.getElementById('emission-tabs').innerHTML = switcher([['uid', 'By UID'], ['coldkey', 'By coldkey']], ui.emission, 'emission');
   const results = document.getElementById('emission-results');
@@ -125,18 +132,18 @@ function minersUpdate(netuid) {
   const visible = rows.slice(start, start + size);
   const weightHeader = weights ? [['Backend weight']] : [];
   const output = ui.emission === 'coldkey'
-    ? table(['Coldkey', 'UIDs', 'Role', 'Chain status', ['Emission (α)'], ['Est. TAO'], ...weightHeader, 'Watch'], visible.map(row => [
+    ? table(['Coldkey', 'UIDs', 'Role', 'Chain status', ...EMISSION_HEADERS, ...weightHeader, 'Watch'], visible.map(row => [
         keyCell(row.coldkey), '<span class="mono">' + row.rows.map(item => '#' + item.uid).join(', ') + '</span>',
         badges(row.rows.flatMap(item => roles(netuid, item))), badges(row.rows.map(chainStatus)),
-        [amt(row.emission)], [amt(taoValue(row.emission, quote))], ...(weights ? [[pct(row.weight)]] : []), star(row.coldkey),
+        ...emissionCells(row.emission, quote), ...(weights ? [[pct(row.weight)]] : []), star(row.coldkey),
       ]))
-    : table(['UID', 'Role', 'Chain status', 'Coldkey', 'Hotkey', ['Emission (α)'], ['Est. TAO'], ...weightHeader, 'Watch'], visible.map(row => [
+    : table(['UID', 'Role', 'Chain status', 'Coldkey', 'Hotkey', ...EMISSION_HEADERS, ...weightHeader, 'Watch'], visible.map(row => [
         '<strong>#' + row.uid + '</strong>', badges(roles(netuid, row)), badge(chainStatus(row)), keyCell(row.coldkey), keyCell(row.hotkey),
-        [amt(row.emission_tao)], [amt(taoValue(row.emission_tao, quote))], ...(weights ? [[pct(weights[row.hotkey])]] : []), star(row.hotkey),
+        ...emissionCells(row.emission_tao, quote), ...(weights ? [[pct(weights[row.hotkey])]] : []), star(row.hotkey),
       ]));
   results.innerHTML = note('metagraph-' + netuid) + (document.getElementById('role').value === 'Owner' ? ownerNote(netuid) : '') + spotNote(netuid) +
     '<div class="table-note">Block #' + number.format(graph.block_number) + ' · ' + escape(date(graph.captured_at)) +
-    ' · Last-epoch emission. Chain status reflects weight-setting activity; a miner can earn while inactive.' +
+    ' · Last-epoch emission; a day is ' + EPOCHS_PER_DAY + ' epochs (360 blocks each), so per-day figures assume the last epoch repeats. Chain status reflects weight-setting activity; a miner can earn while inactive.' +
     (weights ? ' Backend weights are OpenRoboto’s validator recommendations.' : '') + '</div>' +
     (rows.length ? output + pager('uid-page', (start + 1) + '–' + (start + visible.length) + ' of ' + rows.length, start > 0, start + size < rows.length) : empty('No matching entries.'));
 }
@@ -145,8 +152,8 @@ function exportCsv(netuid) {
   const quote = spotQuote(netuid);
   const weights = weightsFor(netuid) || {};
   const rows = filtered(netuid);
-  const price = alpha => [taoValue(alpha, quote), quote?.spotPrice, quote?.block, quote?.capturedAt];
-  const priceColumns = ['estimated_tao', 'spot_tao_per_alpha', 'spot_block', 'spot_timestamp'];
+  const price = alpha => [taoValue(alpha, quote), perDay(alpha), taoValue(perDay(alpha), quote), quote?.spotPrice, quote?.block, quote?.capturedAt];
+  const priceColumns = ['estimated_tao', 'emission_alpha_per_day', 'estimated_tao_per_day', 'spot_tao_per_alpha', 'spot_block', 'spot_timestamp'];
   const body = ui.emission === 'coldkey'
     ? [['coldkey', 'uids', 'roles', 'chain_status', 'emission_alpha', ...priceColumns, 'backend_weight'],
         ...byColdkey(netuid, rows).map(row => [row.coldkey, row.rows.map(item => item.uid).join(' '),
@@ -173,8 +180,9 @@ function competitionsBody(netuid) {
     escape(source.name), badge(source.ok ? 'Responding' : 'Failing'), [source.latencyMs == null ? '—' : number.format(source.latencyMs) + ' ms'],
     escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
   ]));
-  const operators = chain.topOperators?.length ? table(['Coldkey', 'UIDs', ['Emission (α)'], ['Share of miner emission']], chain.topOperators.map(row => [
-    keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [share(row.share)],
+  const daily = alpha => Number.isFinite(chain.price) ? alpha * EPOCHS_PER_DAY * chain.price : null;
+  const operators = chain.topOperators?.length ? table(['Coldkey', 'UIDs', ['α / epoch'], ['TAO / day'], ['Share of miner emission']], chain.topOperators.map(row => [
+    keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [tao(daily(row.emission))], [share(row.share)],
   ])) : empty('No miner earned emission in the last epoch.');
   return (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
     (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
@@ -270,10 +278,12 @@ function header(meta) {
     ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool' : ''],
     ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
     ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.miners ?? '—'), (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators'],
+    ['Miner emission / day', tao(minerTaoPerDay(chain)), Number.isFinite(chain.minerEmission) ? number.format(Math.round(chain.minerEmission * EPOCHS_PER_DAY)) + ' α · top miner ' +
+      tao(chain.topMiners?.[0] && Number.isFinite(chain.price) ? chain.topMiners[0].emission * EPOCHS_PER_DAY * chain.price : null) : ''],
   ];
   return (subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
     (subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
-    '<div class="detail-facts">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>';
+    '<div class="detail-facts five">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>';
 }
 
 export const subnetView = {

@@ -46,6 +46,10 @@ export const SUBNETS = [
   },
 ];
 
+// Metagraph emission is per epoch. Every followed subnet runs a 360-block tempo and a block takes 12 s,
+// so a day of 7200 blocks is 20 epochs.
+export const EPOCHS_PER_DAY = 7200 / 360;
+
 export const SECTIONS = [['competitions', 'Competitions'], ['miners', 'Miners & emissions'], ['github', 'GitHub'], ['discord', 'Announcements']];
 
 export function subnetByNetuid(netuid) {

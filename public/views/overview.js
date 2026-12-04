@@ -2,7 +2,7 @@
 import { SUBNETS } from '../lib/subnets.js';
 import { overview, state, STATIC } from '../lib/store.js';
 import { badge, date, empty, escape, link, relative, score, share, signedShare, tao, when } from '../lib/ui.js';
-import { eventList, healthState, leadCompetition, nextStep, who } from './common.js';
+import { eventList, healthState, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
 
 function subnetCard(subnet) {
   const meta = SUBNETS.find(item => item.netuid === subnet.netuid);
@@ -25,7 +25,9 @@ function subnetCard(subnet) {
     '<dl class="subnet-chain"><div><dt>Emission</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
     '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
     '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
-    '<div><dt>Earning</dt><dd>' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</dd></div></dl></a>';
+    '<div><dt>Earning</dt><dd>' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</dd></div>' +
+    '<div><dt>Miners / day</dt><dd>' + tao(minerTaoPerDay(chain)) + '</dd></div>' +
+    '<div><dt>Pool / day</dt><dd>' + tao(Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock * 7200 : null) + '</dd></div></dl></a>';
 }
 
 function comparison(subnets) {
@@ -39,6 +41,7 @@ function comparison(subnets) {
     return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta.name) + '</a></td>' +
       '<td class="numeric">' + open + ' / ' + subnet.competitions.length + '</td>' +
       '<td class="numeric">' + share(chain.emissionShare) + '</td>' +
+      '<td class="numeric">' + tao(minerTaoPerDay(chain)) + '</td>' +
       '<td class="numeric">' + (Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—') + '</td>' +
       '<td class="numeric">' + tao(chain.registrationCost) + '</td>' +
       '<td class="numeric">' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</td>' +
@@ -49,7 +52,7 @@ function comparison(subnets) {
       '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
   }).join('');
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Open / listed</th>' +
-    '<th class="numeric">Emission</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric">Earning miners</th>' +
+    '<th class="numeric">Emission</th><th class="numeric" title="All miners together, at the last epoch\'s rate and the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric">Earning miners</th>' +
     '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 

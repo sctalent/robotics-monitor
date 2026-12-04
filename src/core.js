@@ -60,6 +60,14 @@ function rulesOf(source, skip = null) {
   return count ? out : null;
 }
 
+// Statuses that mean a competition is over. Anything else (open, upcoming, scheduled, draft…) is listed,
+// so a new season or family raises an alert as soon as it is published, not only once it opens.
+const ENDED = /^(archived|closed|completed?|finished|ended|cancell?ed|settled|retired|deprecated|expired)$/i;
+
+function ended(status) {
+  return ENDED.test(String(status || '').trim());
+}
+
 async function cachedResponse(request, ttl, loader) {
   const key = request.url;
   const now = Date.now();

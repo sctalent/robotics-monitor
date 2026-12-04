@@ -11,7 +11,9 @@ async function readSwarm() {
   // family_metadata only describes the families of the returned rows, so ask for enough rows to see every family.
   const { data: catalog } = await upstream(SWARM + '/leaderboard?page_size=100', 'Swarm');
   const families = Object.values(catalog.family_metadata || {});
-  const active = families.filter(family => family.emissions_state === 'active' || family.family_state === 'active');
+  // Active families, and new ones not yet paying (upcoming, draft…), so a new family alerts when it is published.
+  const active = families.filter(family => family.emissions_state === 'active' || family.family_state === 'active' ||
+    !(ended(family.family_state) || ended(family.emissions_state)));
   const competitions = await Promise.all(active.map(async family => {
     const id = encodeURIComponent(family.family_id);
     const [kings, board] = await Promise.all([

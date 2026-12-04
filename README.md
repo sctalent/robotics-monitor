@@ -10,7 +10,7 @@ Site: https://sctalent.github.io/robotics-monitor/
 - **Events** (`#events`): every recorded change, filterable by subnet and kind, with optional browser notifications.
 - **One page per subnet** (`#sn/<netuid>/<section>`), with the same sections for every subnet:
   - **Competitions**: current competitions with stage, champion, standings and schedule, top operators by coldkey, and source health.
-  - **Miners & emissions**: every UID or coldkey with emission, TAO estimate, search, filters, watchlist and CSV export.
+  - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day figures are the last epoch × 20 (every followed subnet runs a 360-block tempo; a day is 7200 blocks).
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
 - **Subnet-specific extras** appear only on that subnet's page. OpenRoboto has **All seasons**, **Submissions** and **Payouts**, because its public API supports them.
@@ -62,8 +62,12 @@ Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price re
 
 Each run compares its snapshots with the previous run's, kept in the Actions cache.
 
-- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions, stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
+- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions (seasons, challenges, families, skills, tournaments; a new kind is called a new track), stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
 - **Notices** appear on the page only: other team posts, other code changes, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
+
+### New seasons, challenges and tracks
+
+Adapters list every competition that has not ended, upcoming ones included (OpenRoboto seasons not yet open, Swarm families not yet paying, Attune skills with announced rounds), so a new one alerts as soon as it is published, with its opening time when the source gives one. When it opens, the stage change alerts again, and an opening step within 24 hours alerts as a deadline. A top-level team post on Discord that announces something opening ("new season", "track is live", "submissions are open") is an alert on its own.
 
 ### Rule changes
 

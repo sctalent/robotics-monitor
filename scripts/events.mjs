@@ -89,8 +89,13 @@ function overviewEvents(current, previous, add, now) {
         const was = old.get(competition.id);
         const base = subnet.netuid + ':' + competition.id;
         if (!was) {
+          // A kind the subnet has not listed before (a new OpenRoboto track, a new Unidroid brain) is called out as a new track.
+          const newTrack = competition.kind && (prior.competitions || []).length && !(prior.competitions || []).some(item => item.kind === competition.kind);
+          const opens = (competition.schedule || []).find(step => /open|start/i.test(step.label) && Date.parse(step.at) > nowMs);
           add({ ...tag, id: base + ':new', severity: 'alert', kind: 'competition', url: competition.url,
-            title: 'New competition: ' + competition.name, detail: [competition.kind, competition.stage].filter(Boolean).join(' · ') });
+            title: (newTrack ? 'New track (' + competition.kind + '): ' : 'New competition: ') + competition.name,
+            detail: [competition.kind, [competition.status, competition.stage].filter(Boolean).join(' / '),
+              opens ? opens.label + ' ' + opens.at.replace('T', ' ').slice(0, 16) + ' UTC' : '', competition.note].filter(Boolean).join(' · ') });
           continue;
         }
         if (was.stage !== competition.stage || was.status !== competition.status) {
