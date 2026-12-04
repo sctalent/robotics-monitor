@@ -1,5 +1,5 @@
 // Pieces shared by the overview, the events page and the subnet pages.
-import { overviewOf, state } from '../lib/store.js';
+import { chainIsLive, chainOf, state } from '../lib/store.js';
 import { EPOCHS_PER_DAY } from '../lib/subnets.js';
 import { badge, date, empty, escape, keyCell, link, relative, score, short, table, when } from '../lib/ui.js';
 
@@ -8,11 +8,21 @@ export function minerTaoPerDay(chain) {
   return Number.isFinite(chain?.minerEmission) && Number.isFinite(chain?.price) ? chain.minerEmission * EPOCHS_PER_DAY * chain.price : null;
 }
 
-// The on-chain role of a metagraph row: the owner hotkey can also hold a validator permit.
+// The on-chain roles of a metagraph row, from what it earns (the same rule as roleOf in src/chain.js): incentive makes
+// it a miner (the burn UID's incentive is burned), dividends a validator. A permit holder earning nothing is a validator.
 export function rolesOf(row, ownerHotkey) {
   if (!row) return ['Unregistered'];
-  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
-  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', role] : [role];
+  const roles = [];
+  if (row.incentive > 0) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
+  if (row.dividends > 0 || (row.validator_permit && !(row.incentive > 0))) roles.push('Validator');
+  if (!roles.length) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
+  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', ...roles] : roles;
+}
+
+// A short "Live · block #…" or "Snapshot" marker for chain figures.
+export function chainSource(chain) {
+  if (chainIsLive() && Number.isSafeInteger(chain?.priceBlock)) return 'Live · price at block #' + chain.priceBlock.toLocaleString('en');
+  return chainIsLive() ? 'Live' : 'From the last snapshot';
 }
 
 export function roleBadge(role) {
@@ -25,7 +35,7 @@ export function identityFor(netuid, hotkey) {
   const neurons = state.data['metagraph-' + netuid]?.data?.neurons;
   if (!neurons || !hotkey) return null;
   const row = neurons.find(item => item.hotkey === hotkey);
-  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || overviewOf(netuid)?.chain?.ownerHotkey;
+  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || chainOf(netuid).ownerHotkey;
   return { uid: row?.uid ?? null, coldkey: row?.coldkey || null, roles: rolesOf(row, owner) };
 }
 

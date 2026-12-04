@@ -1,6 +1,6 @@
 // Home: every robotics subnet side by side, what changed, and what comes next.
 import { SUBNETS } from '../lib/subnets.js';
-import { overview, state, STATIC } from '../lib/store.js';
+import { chainIsLive, chainOf, overview, state, STATIC } from '../lib/store.js';
 import { badge, date, empty, escape, link, relative, score, share, signedShare, tao, when } from '../lib/ui.js';
 import { eventList, healthState, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
 
@@ -8,7 +8,7 @@ function subnetCard(subnet) {
   const meta = SUBNETS.find(item => item.netuid === subnet.netuid);
   const lead = leadCompetition(subnet);
   const step = lead && nextStep(lead);
-  const chain = subnet.chain || {};
+  const chain = chainOf(subnet.netuid);
   const health = healthState(subnet);
   const others = subnet.competitions.length - (lead ? 1 : 0);
   const posts = state.data.discord?.data?.[subnet.netuid]?.posts || [];
@@ -25,7 +25,7 @@ function subnetCard(subnet) {
     '<dl class="subnet-chain"><div><dt>Emission</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
     '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
     '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
-    '<div><dt>Earning</dt><dd>' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</dd></div>' +
+    '<div><dt>Miners earning</dt><dd>' + (chain.earningMiners ?? '—') + '</dd></div>' +
     '<div><dt>Miners / day</dt><dd>' + tao(minerTaoPerDay(chain)) + '</dd></div>' +
     '<div><dt>Pool / day</dt><dd>' + tao(Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock * 7200 : null) + '</dd></div></dl></a>';
 }
@@ -33,7 +33,7 @@ function subnetCard(subnet) {
 function comparison(subnets) {
   const rows = subnets.map(subnet => {
     const meta = SUBNETS.find(item => item.netuid === subnet.netuid);
-    const chain = subnet.chain || {};
+    const chain = chainOf(subnet.netuid);
     const open = subnet.competitions.filter(item => !['completed', 'archived'].includes(String(item.stage).toLowerCase())).length;
     const discord = state.data.discord?.data?.[subnet.netuid];
     const github = state.data['github-' + meta.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
@@ -44,7 +44,7 @@ function comparison(subnets) {
       '<td class="numeric">' + tao(minerTaoPerDay(chain)) + '</td>' +
       '<td class="numeric">' + (Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—') + '</td>' +
       '<td class="numeric">' + tao(chain.registrationCost) + '</td>' +
-      '<td class="numeric">' + (chain.earningMiners ?? '—') + ' / ' + (chain.miners ?? '—') + '</td>' +
+      '<td class="numeric">' + (chain.earningMiners ?? '—') + ' / ' + (chain.uids ?? '—') + '</td>' +
       '<td class="numeric">' + (chain.earningColdkeys ?? '—') + '</td>' +
       '<td class="numeric">' + (top?.share != null ? share(top.share) : '—') + '</td>' +
       '<td>' + (discord?.stats?.lastMessageAt ? when(discord.stats.lastMessageAt) : '—') + '</td>' +
@@ -52,7 +52,7 @@ function comparison(subnets) {
       '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
   }).join('');
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Open / listed</th>' +
-    '<th class="numeric">Emission</th><th class="numeric" title="All miners together, at the last epoch\'s rate and the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric">Earning miners</th>' +
+    '<th class="numeric" title="Share of the TAO injected per block across all subnets">Emission</th><th class="numeric" title="All miners together, at the last epoch\'s rate and the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
     '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
@@ -75,6 +75,8 @@ export function freshness() {
   const discord = state.data.discord;
   return 'Snapshot ' + date(feed.checkedAt) + ' (' + escape(relative(feed.checkedAt)) + ') · ' +
     (STATIC ? 'The build refreshes it about every 5 minutes; GitHub every 10.' : 'Read live by this server.') +
+    (chainIsLive() ? ' Chain figures (price, emission, registration) are read live every 20 seconds' +
+      (state.data.chain?.data?.priceBlock ? ', price at block #' + state.data.chain.data.priceBlock.toLocaleString('en') : '') + '.' : '') +
     (discord?.checkedAt ? ' Discord ' + escape(relative(discord.checkedAt)) + (discord.stale ? ' (delayed)' : '') + '.' : '') +
     (age > 30 * 60_000 ? ' <strong class="stale-text">This snapshot is over 30 minutes old.</strong>' : '');
 }

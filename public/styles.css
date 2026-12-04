@@ -289,3 +289,7 @@ tbody tr:hover { background: #fbfaff; }
 .clip { display: inline-block; max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .clip-text { display: inline-block; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .nowrap { white-space: nowrap; }
+.chain-source { display: flex; align-items: center; gap: 6px; margin: -6px 0 12px; padding: 0 4px; }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex: none; animation: live-pulse 2s ease-in-out infinite; }
+@keyframes live-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .live-dot { animation: none; } }

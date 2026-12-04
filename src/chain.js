@@ -1,6 +1,9 @@
 // Chain data for any subnet: metagraph, economics, owner allocation and the finalized alpha spot price.
 const FINNEY_RPC = 'https://lite.chain.opentensor.ai';
 const FALLBACK_FINNEY_RPC = 'https://bittensor-finney.api.onfinality.io/public';
+// Archive nodes keep old state, so they can answer the price a day and a week ago.
+const ARCHIVE_RPCS = ['https://archive.chain.opentensor.ai', FALLBACK_FINNEY_RPC];
+const BLOCKS_PER_DAY = 7200;
 const ALPHA_PRECOMPILE = '0x0000000000000000000000000000000000000808';
 // ABI selector for getAlphaPrice(uint16); the netuid follows as a 32-byte argument.
 const ALPHA_PRICE_SELECTOR = '0x69e38bc3';
@@ -31,12 +34,12 @@ async function readOwnerCut(netuid) {
   };
 }
 
-async function finneyRpc(endpoint, method, params) {
+async function finneyRpc(endpoint, method, params, timeout = 4000) {
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...monitorAgent },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    signal: AbortSignal.timeout(4000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!response.ok) throw new SourceError('Finney RPC', response);
   const { result, error } = await response.json();
@@ -60,35 +63,104 @@ async function finalizedPrice(endpoint, netuid) {
   return { data: { spotPrice, block: blockNumber, capturedAt: new Date(time).toISOString() } };
 }
 
+async function rpcBatch(endpoint, calls, timeout = 12000) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...monitorAgent },
+    body: JSON.stringify(calls.map((call, id) => ({ jsonrpc: '2.0', id, ...call }))),
+    signal: AbortSignal.timeout(timeout),
+  });
+  if (!response.ok) throw new SourceError('Finney RPC', response);
+  const results = await response.json();
+  if (!Array.isArray(results)) throw new Error('Finney RPC did not answer the batch.');
+  return Object.fromEntries(results.map(item => [item.id, item.result]));
+}
+
+function priceCall(netuid, block) {
+  return { method: 'eth_call', params: [{ to: ALPHA_PRECOMPILE, data: ALPHA_PRICE_SELECTOR + netuid.toString(16).padStart(64, '0') }, block] };
+}
+
+function decodePrice(raw) {
+  if (typeof raw !== 'string' || !/^0x[a-f0-9]{64}$/i.test(raw)) return null;
+  const value = Number(BigInt(raw)) / 1e18;
+  return value > 0 ? value : null;
+}
+
+// Spot price of every netuid at the finalized block, from a fast node (about 0.3 s for all of them). With history,
+// also the price a day (7200 blocks) and a week earlier from an archive node, which takes 10 to 30 s: the build asks
+// for it every run, and the page uses the build's past prices with its own live price.
+async function readSpotPrices(netuids, { history = false } = {}) {
+  let current, lastError;
+  for (const endpoint of [FINNEY_RPC, ...ARCHIVE_RPCS]) {
+    try {
+      const block = await finneyRpc(endpoint, 'eth_getBlockByNumber', ['finalized', false], 8000);
+      const number = Number(block.number);
+      const time = Number(block.timestamp) * 1000;
+      if (!Number.isSafeInteger(number) || Math.abs(Date.now() - time) > 180000) throw new Error('Finney returned an outdated finalized block.');
+      const results = await rpcBatch(endpoint, netuids.map(netuid => priceCall(netuid, block.number)), 10000);
+      current = { number, time, prices: Object.fromEntries(netuids.map((netuid, index) => [netuid, { now: decodePrice(results[index]) }])) };
+      break;
+    } catch (error) { lastError = error; }
+  }
+  if (!current) throw lastError;
+  if (history) {
+    const hex = value => '0x' + value.toString(16);
+    for (const endpoint of ARCHIVE_RPCS) {
+      try {
+        const calls = netuids.flatMap(netuid => [priceCall(netuid, hex(current.number - BLOCKS_PER_DAY)), priceCall(netuid, hex(current.number - 7 * BLOCKS_PER_DAY))]);
+        const results = await rpcBatch(endpoint, calls, 45000);
+        netuids.forEach((netuid, index) => Object.assign(current.prices[netuid], {
+          dayAgo: decodePrice(results[index * 2]), weekAgo: decodePrice(results[index * 2 + 1]),
+        }));
+        break;
+      } catch { /* The changes stay empty this run. */ }
+    }
+  }
+  return { block: current.number, capturedAt: new Date(current.time).toISOString(), prices: current.prices };
+}
+
 async function readPrice(netuid) {
   try { return await finalizedPrice(FINNEY_RPC, netuid); }
   catch { return finalizedPrice(FALLBACK_FINNEY_RPC, netuid); }
 }
 
-// Metagraphed reports price changes in percent; the monitor stores every share as a fraction.
-function percent(value) {
-  return finite(value) == null ? null : value / 100;
+// What part of a UID's last-epoch emission is mining. Emission is incentive × the miner pool plus dividends ×
+// the validator pool; both pools are equal (41% of the epoch each), so a UID that does both is split by its
+// incentive and dividends. Validator permits say nothing about it: many permit holders mine.
+function miningEmission(row) {
+  const emission = row.emission_tao > 0 ? row.emission_tao : 0;
+  const incentive = row.incentive > 0 ? row.incentive : 0;
+  const dividends = row.dividends > 0 ? row.dividends : 0;
+  return incentive ? emission * incentive / (incentive + dividends) : 0;
 }
 
-function chainSummary(economy, graph) {
+// options: the subnet's share of the TAO all subnets receive per block, and spot prices now, a day and a week ago.
+function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt = null, priceBlock = null } = {}) {
   const neurons = graph?.neurons || [];
-  const miners = neurons.filter(row => !row.validator_permit && !row.is_burn_uid);
-  const earning = miners.filter(row => row.emission_tao > 0).sort((a, b) => b.emission_tao - a.emission_tao);
+  // The burn UID's incentive is burned, not earned.
+  const mining = neurons.map(row => ({ row, alpha: miningEmission(row) })).filter(item => item.alpha > 0);
+  const earning = mining.filter(item => !item.row.is_burn_uid).sort((a, b) => b.alpha - a.alpha);
   const operators = new Map();
-  for (const row of earning) {
+  for (const { row, alpha } of earning) {
     const group = operators.get(row.coldkey) || { coldkey: row.coldkey, uids: [], emission: 0 };
     group.uids.push(row.uid);
-    group.emission += row.emission_tao;
+    group.emission += alpha;
     operators.set(row.coldkey, group);
   }
-  const total = earning.reduce((sum, row) => sum + row.emission_tao, 0);
+  const total = earning.reduce((sum, item) => sum + item.alpha, 0);
+  const price = finite(prices?.now) ?? finite(economy?.spot_price_tao);
+  const change = past => price && finite(past) ? price / past - 1 : null;
   return {
     block: graph?.block_number ?? economy?.block ?? null,
     capturedAt: graph?.captured_at || null,
-    price: finite(economy?.spot_price_tao),
-    priceChange1d: percent(economy?.alpha_price_change_1d),
-    priceChange7d: percent(economy?.alpha_price_change_7d),
-    emissionShare: finite(economy?.emission_share),
+    price, priceBlock, pricedAt,
+    // Kept so the page can recompute the changes against its own live price.
+    priceDayAgo: finite(prices?.dayAgo), priceWeekAgo: finite(prices?.weekAgo),
+    priceChange1d: change(prices?.dayAgo),
+    priceChange7d: change(prices?.weekAgo),
+    // Share of the TAO injected per block across all subnets (what Taostats shows), not Metagraphed's emission_share.
+    emissionShare: finite(taoShare),
+    shareBasis: 'tao-per-block',
     taoPerBlock: finite(economy?.tao_in_emission_tao),
     poolTao: finite(economy?.tao_in_pool_tao),
     registrationCost: finite(economy?.registration_cost_tao),
@@ -96,22 +168,55 @@ function chainSummary(economy, graph) {
     openSlots: finite(economy?.open_slots),
     ownerHotkey: economy?.owner_hotkey || null,
     ownerColdkey: economy?.owner_coldkey || null,
-    miners: graph ? miners.length : finite(economy?.miner_count),
-    validators: graph ? neurons.filter(row => row.validator_permit).length : finite(economy?.validator_count),
+    uids: graph ? neurons.length : null,
+    validators: graph ? neurons.filter(row => row.validator_permit && row.dividends > 0).length : finite(economy?.validator_count),
+    validatorPermits: graph ? neurons.filter(row => row.validator_permit).length : null,
     earningMiners: earning.length,
     earningColdkeys: operators.size,
-    minerEmission: total,
-    topMiners: earning.slice(0, 5).map(row => ({ uid: row.uid, hotkey: row.hotkey, coldkey: row.coldkey, emission: row.emission_tao })),
+    minerEmission: graph ? total : null,
+    burnedEmission: graph ? mining.filter(item => item.row.is_burn_uid).reduce((sum, item) => sum + item.alpha, 0) : null,
+    epochEmission: graph ? neurons.reduce((sum, row) => sum + (row.emission_tao > 0 ? row.emission_tao : 0), 0) : null,
+    topMiners: earning.slice(0, 5).map(({ row, alpha }) => ({ uid: row.uid, hotkey: row.hotkey, coldkey: row.coldkey, emission: alpha })),
     topOperators: [...operators.values()].sort((a, b) => b.emission - a.emission).slice(0, 5)
       .map(group => ({ ...group, share: total ? group.emission / total : null })),
   };
 }
 
-// The on-chain role of a metagraph row. The owner hotkey can also hold a validator permit.
+// Each subnet's share of the TAO injected per block across every subnet.
+function taoShares(subnets) {
+  const total = (subnets || []).reduce((sum, row) => sum + (row.tao_in_emission_tao > 0 ? row.tao_in_emission_tao : 0), 0);
+  return new Map((subnets || []).map(row => [row.netuid, total > 0 ? (row.tao_in_emission_tao || 0) / total : null]));
+}
+
+// The on-chain roles of a metagraph row, from what it earns: incentive makes it a miner (the burn UID's is burned),
+// dividends a validator. A permit holder that earns nothing counts as a validator.
 function roleOf(row, ownerHotkey) {
   if (!row) return ['Unregistered'];
-  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
-  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', role] : [role];
+  const roles = [];
+  if (row.incentive > 0) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
+  if (row.dividends > 0 || (row.validator_permit && !(row.incentive > 0))) roles.push('Validator');
+  if (!roles.length) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
+  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', ...roles] : roles;
+}
+
+// Chain figures for every followed subnet, read live: the page polls this between build snapshots.
+async function readChainLive() {
+  const netuids = SUBNETS.map(subnet => subnet.netuid);
+  const [economics, graphs, spot] = await Promise.all([
+    upstream(CHAIN + '/economics?limit=300', 'Metagraphed').then(result => result.data.data),
+    Promise.all(netuids.map(netuid => readMetagraph(netuid).then(result => result.data, () => null))),
+    readSpotPrices(netuids).catch(() => null),
+  ]);
+  const shares = taoShares(economics.subnets);
+  const subnets = {};
+  netuids.forEach((netuid, index) => {
+    const economy = economics.subnets.find(row => row.netuid === netuid) || null;
+    subnets[netuid] = chainSummary(economy, graphs[index], {
+      taoShare: shares.get(netuid), prices: spot?.prices?.[netuid], pricedAt: spot?.capturedAt || null, priceBlock: spot?.block || null,
+    });
+  });
+  return { data: { subnets, economicsAt: economics.captured_at || null, priceBlock: spot?.block || null, pricedAt: spot?.capturedAt || null,
+    pricesUnavailable: !spot } };
 }
 
 // Give every champion and leader its current UID, coldkey and role from the metagraph.

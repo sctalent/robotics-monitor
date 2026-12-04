@@ -147,12 +147,14 @@ function overviewEvents(current, previous, add, now) {
     const a = prior?.chain;
     const b = subnet.chain;
     if (a && b && !subnet.staleChain && !prior.staleChain && !subnet.staleEconomy && !prior.staleEconomy) {
+      // Shares measured two different ways (before and after the switch to TAO per block) are not compared.
+      const sameShareBasis = a.shareBasis === b.shareBasis;
       if (a.registrationCost > 0 && b.registrationCost > 0 && b.registrationCost <= a.registrationCost * 0.5) {
         add({ ...tag, id: subnet.netuid + ':registration:' + b.registrationCost.toPrecision(3) + ':' + now.slice(0, 13), severity: 'notice',
           kind: 'chain', title: 'Registration cost fell to ' + b.registrationCost.toPrecision(3) + ' TAO',
           detail: 'Was ' + a.registrationCost.toPrecision(3) + ' TAO.' });
       }
-      if (a.emissionShare > 0 && b.emissionShare > 0 && Math.abs(b.emissionShare / a.emissionShare - 1) >= 0.25) {
+      if (sameShareBasis && a.emissionShare > 0 && b.emissionShare > 0 && Math.abs(b.emissionShare / a.emissionShare - 1) >= 0.25) {
         add({ ...tag, id: subnet.netuid + ':emission:' + now.slice(0, 13), severity: 'notice', kind: 'chain',
           title: 'Emission share ' + (b.emissionShare > a.emissionShare ? 'rose' : 'fell') + ' to ' + (b.emissionShare * 100).toFixed(2) + '%',
           detail: 'Was ' + (a.emissionShare * 100).toFixed(2) + '%.' });

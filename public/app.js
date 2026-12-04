@@ -92,6 +92,20 @@ function announce(message) {
 
 show();
 load('events', '/api/events').then(notifyNewAlerts);
+
+// Chain figures (price, emission, registration) are read live every 20 seconds, faster than the build's snapshots,
+// and so is the metagraph table on a Miners page.
+function pollChain() {
+  if (document.hidden) return;
+  load('chain', '/api/chain', true);
+  const route = state.route;
+  if (route.page === 'subnet' && route.section === 'miners') {
+    load('metagraph-' + route.netuid, '/api/metagraph?netuid=' + route.netuid, true);
+    load('price-' + route.netuid, '/api/price?netuid=' + route.netuid, true);
+  }
+}
+pollChain();
+setInterval(pollChain, 20_000);
 let last = Date.now();
 setInterval(() => {
   if (document.hidden || Date.now() - last < 120_000) return;

@@ -79,3 +79,20 @@ export function note(key) {
 
 export function overview() { return state.data.overview?.data?.subnets || []; }
 export function overviewOf(netuid) { return overview().find(subnet => subnet.netuid === netuid) || null; }
+
+// Chain figures for a subnet: the live reading the page polls (/api/chain) when it has one, else the build snapshot's.
+export function chainOf(netuid) {
+  const live = state.data.chain?.data?.subnets?.[netuid];
+  const snapshot = overviewOf(netuid)?.chain;
+  if (!live) return snapshot || {};
+  // The live poll reads only current prices; the past prices come from the build, which reads an archive node.
+  const dayAgo = live.priceDayAgo ?? snapshot?.priceDayAgo;
+  const weekAgo = live.priceWeekAgo ?? snapshot?.priceWeekAgo;
+  const change = past => live.price && past ? live.price / past - 1 : null;
+  return { ...live, priceDayAgo: dayAgo ?? null, priceWeekAgo: weekAgo ?? null,
+    priceChange1d: live.priceChange1d ?? change(dayAgo), priceChange7d: live.priceChange7d ?? change(weekAgo) };
+}
+
+export function chainIsLive() {
+  return Boolean(state.data.chain?.data?.subnets) && !state.errors.chain;
+}

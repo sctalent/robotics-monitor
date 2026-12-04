@@ -54,7 +54,17 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN124 Swarm | `swarm124.com/api` leaderboard and King of the Hill per active family. The old `api.swarm124.com` is no longer public. |
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
 
-Chain figures come from Metagraphed (`api.metagraph.sh`), with the spot price read from a finalized Finney block. GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps seven organisations inside the hourly budget.
+Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match Taostats at the same block. The page reads them live every 20 seconds (`/api/chain`); the build's snapshot is the fallback. How each is measured:
+
+| Figure | Definition |
+|---|---|
+| Alpha price | Spot price at the finalized block (alpha price precompile) |
+| 1 d / 7 d change | Price now against the price 7200 and 50400 blocks earlier, read from an archive node by the build |
+| Emission share | The subnet's TAO injected per block, as a share of all subnets' (Metagraphed's own `emission_share` is a different measure) |
+| α / epoch per UID | The chain's last-epoch emission to the hotkey: mining incentive plus validator dividends |
+| Miner emission | Each UID's mining part (incentive × the miner pool), whatever its permit; the burn UID's incentive is shown as burned |
+| Per day | Last epoch × 20 (360-block tempo, 7200 blocks a day) |
+| Validators | Permit holders earning dividends; roles come from what a UID earns, so a permit holder that mines is a miner | GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps seven organisations inside the hourly budget.
 
 ## Updates and alerts
 

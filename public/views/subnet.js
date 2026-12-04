@@ -2,12 +2,12 @@
 // Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
 import { CODE_CATEGORIES } from '../lib/github.js';
 import { EPOCHS_PER_DAY, subnetByNetuid, tabsOf } from '../lib/subnets.js';
-import { note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
+import { chainIsLive, chainOf, note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
-import { competitionBlock, minerTaoPerDay } from './common.js';
+import { chainSource, competitionBlock, minerTaoPerDay, rolesOf } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
 import { freshness } from './overview.js';
@@ -26,21 +26,20 @@ function neurons(netuid) { return state.data['metagraph-' + netuid]?.data?.neuro
 
 function spotQuote(netuid) {
   const live = state.data['price-' + netuid]?.data;
-  const chain = overviewOf(netuid)?.chain;
-  const snapshot = chain?.price ? { spotPrice: chain.price, capturedAt: state.data.overview?.checkedAt, block: chain.block } : null;
-  const quote = [live, snapshot].filter(item => item && Number.isFinite(item.spotPrice) && item.spotPrice > 0 && Number.isFinite(Date.parse(item.capturedAt)))
+  const chain = chainOf(netuid);
+  // The page's live chain poll, or the build snapshot's chain, carries the block and time its price was read.
+  const polled = chain.price && chain.pricedAt ? { spotPrice: chain.price, capturedAt: chain.pricedAt, block: chain.priceBlock } : null;
+  const quote = [live, polled].filter(item => item && Number.isFinite(item.spotPrice) && item.spotPrice > 0 && Number.isFinite(Date.parse(item.capturedAt)))
     .sort((a, b) => Date.parse(b.capturedAt) - Date.parse(a.capturedAt))[0];
   if (!quote) return null;
-  return { ...quote, current: quote === live && !state.errors['price-' + netuid] && Date.now() - Date.parse(quote.capturedAt) <= LIVE_QUOTE_MAX_AGE_MS };
+  return { ...quote, current: (quote === live || quote === polled) && Date.now() - Date.parse(quote.capturedAt) <= LIVE_QUOTE_MAX_AGE_MS };
 }
 
 function taoValue(alpha, quote) { return Number.isFinite(alpha) && quote ? alpha * quote.spotPrice : null; }
 function perDay(alpha) { return Number.isFinite(alpha) ? alpha * EPOCHS_PER_DAY : null; }
 
 function roles(netuid, row) {
-  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || overviewOf(netuid)?.chain?.ownerHotkey;
-  const role = row.is_burn_uid ? 'Burn' : row.validator_permit ? 'Validator' : 'Miner';
-  return row.hotkey && row.hotkey === owner ? ['Owner', role] : [role];
+  return rolesOf(row, state.data['owner-cut-' + netuid]?.data?.hotkey || chainOf(netuid).ownerHotkey);
 }
 
 function chainStatus(row) { return row.active === true ? 'Active' : row.active === false ? 'Inactive' : 'Unknown'; }
@@ -143,7 +142,8 @@ function minersUpdate(netuid) {
       ]));
   results.innerHTML = note('metagraph-' + netuid) + (document.getElementById('role').value === 'Owner' ? ownerNote(netuid) : '') + spotNote(netuid) +
     '<div class="table-note">Block #' + number.format(graph.block_number) + ' · ' + escape(date(graph.captured_at)) +
-    ' · Last-epoch emission; a day is ' + EPOCHS_PER_DAY + ' epochs (360 blocks each), so per-day figures assume the last epoch repeats. Chain status reflects weight-setting activity; a miner can earn while inactive.' +
+    ' · α / epoch is everything the UID’s hotkey received last epoch: mining incentive plus validator dividends (dividends are then shared with the hotkey’s stakers). ' +
+    'A day is ' + EPOCHS_PER_DAY + ' epochs of 360 blocks, so per-day figures assume the last epoch repeats. Roles come from what a UID earns: incentive is mining, dividends validating. Chain status reflects weight-setting activity; a miner can earn while inactive.' +
     (weights ? ' Backend weights are OpenRoboto’s validator recommendations.' : '') + '</div>' +
     (rows.length ? output + pager('uid-page', (start + 1) + '–' + (start + visible.length) + ' of ' + rows.length, start > 0, start + size < rows.length) : empty('No matching entries.'));
 }
@@ -175,7 +175,7 @@ function exportCsv(netuid) {
 function competitionsBody(netuid) {
   const subnet = overviewOf(netuid);
   if (!subnet) return unavailable('overview', 'Loading competitions…');
-  const chain = subnet.chain || {};
+  const chain = chainOf(netuid);
   const sources = table(['Source', 'Status', ['Latency'], 'Detail'], subnet.health.map(source => [
     escape(source.name), badge(source.ok ? 'Responding' : 'Failing'), [source.latencyMs == null ? '—' : number.format(source.latencyMs) + ' ms'],
     escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
@@ -272,18 +272,22 @@ function discordBody(netuid) {
 
 function header(meta) {
   const subnet = overviewOf(meta.netuid);
-  const chain = subnet?.chain || {};
+  const chain = chainOf(meta.netuid);
   const facts = [
     ['Alpha price', Number.isFinite(chain.price) ? spotFormat.format(chain.price) + ' τ' : '—', '1 d ' + signedShare(chain.priceChange1d) + ' · 7 d ' + signedShare(chain.priceChange7d)],
-    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool' : ''],
+    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool (' + tao(chain.taoPerBlock * 7200) + ' a day)' : ''],
     ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
-    ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.miners ?? '—'), (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators'],
+    ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.uids ?? '—') + ' UIDs', (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators earning dividends'],
     ['Miner emission / day', tao(minerTaoPerDay(chain)), Number.isFinite(chain.minerEmission) ? number.format(Math.round(chain.minerEmission * EPOCHS_PER_DAY)) + ' α · top miner ' +
-      tao(chain.topMiners?.[0] && Number.isFinite(chain.price) ? chain.topMiners[0].emission * EPOCHS_PER_DAY * chain.price : null) : ''],
+      tao(chain.topMiners?.[0] && Number.isFinite(chain.price) ? chain.topMiners[0].emission * EPOCHS_PER_DAY * chain.price : null) +
+      (chain.burnedEmission > 0 ? ' · ' + number.format(Math.round(chain.burnedEmission * EPOCHS_PER_DAY)) + ' α burned' : '') : ''],
   ];
-  return (subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
-    (subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
-    '<div class="detail-facts five">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>';
+  const live = chainIsLive();
+  return (!live && subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
+    (!live && subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
+    '<div class="detail-facts five">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>' +
+    '<div class="table-note chain-source">' + (live ? '<span class="live-dot"></span>' : '') + escape(chainSource(chain)) +
+    (chain.capturedAt ? ' · metagraph from ' + escape(relative(chain.capturedAt)) : '') + ' · price changes compare the finalized block with the same block a day and a week earlier.</div>';
 }
 
 export const subnetView = {
