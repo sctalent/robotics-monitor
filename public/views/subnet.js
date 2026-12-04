@@ -181,13 +181,17 @@ function competitionsBody(netuid) {
     escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
   ]));
   const daily = alpha => Number.isFinite(chain.price) ? alpha * EPOCHS_PER_DAY * chain.price : null;
-  const operators = chain.topOperators?.length ? table(['Coldkey', 'UIDs', ['α / epoch'], ['TAO / day'], ['Share of miner emission']], chain.topOperators.map(row => [
-    keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [tao(daily(row.emission))], [share(row.share)],
+  // The burn UID's incentive is part of the miner pool, so it is listed in its place among the operators.
+  const burn = chain.burnedEmission > 0 ? [{ burn: true, uids: chain.burnUids || [], emission: chain.burnedEmission, share: chain.burnedShare }] : [];
+  const rows = [...(chain.topOperators || []), ...burn].sort((a, b) => b.emission - a.emission);
+  const operators = rows.length ? table(['Coldkey', 'UIDs', ['α / epoch'], ['TAO / day'], ['Share of miner incentive']], rows.map(row => [
+    row.burn ? badge('Burn') : keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>', [amt(row.emission)], [tao(daily(row.emission))], [share(row.share)],
   ])) : empty('No miner earned emission in the last epoch.');
   return (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
     (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
     (subnet.competitions.length ? subnet.competitions.map(competitionBlock).join('') : empty('This subnet lists no competitions right now.')) +
     '<h3 class="split-heading">Top operators</h3><div class="table-note">Miner emission summed per coldkey from the last epoch: one operator often runs several UIDs. ' +
+    'Shares are of all mining incentive, including what the burn UID burns. ' +
     'The full list is under Miners & emissions.</div>' + operators + '<h3 class="split-heading">Sources</h3>' + sources;
 }
 
@@ -275,7 +279,8 @@ function header(meta) {
   const chain = chainOf(meta.netuid);
   const facts = [
     ['Alpha price', Number.isFinite(chain.price) ? spotFormat.format(chain.price) + ' τ' : '—', '1 d ' + signedShare(chain.priceChange1d) + ' · 7 d ' + signedShare(chain.priceChange7d)],
-    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ per block into the pool (' + tao(chain.taoPerBlock * 7200) + ' a day)' : ''],
+    ['Emission share', share(chain.emissionShare), Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock.toPrecision(3) + ' τ emitted per block (' + tao(chain.taoPerBlock * 7200) + ' a day)' +
+      (Number.isFinite(chain.taoInPerBlock) && chain.taoInPerBlock < chain.taoPerBlock ? ', ' + tao(chain.taoInPerBlock * 7200) + ' of it straight into the pool' : '') : ''],
     ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
     ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.uids ?? '—') + ' UIDs', (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators earning dividends'],
     ['Miner emission / day', tao(minerTaoPerDay(chain)), Number.isFinite(chain.minerEmission) ? number.format(Math.round(chain.minerEmission * EPOCHS_PER_DAY)) + ' α · top miner ' +

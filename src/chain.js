@@ -148,6 +148,10 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
     operators.set(row.coldkey, group);
   }
   const total = earning.reduce((sum, item) => sum + item.alpha, 0);
+  const burned = mining.filter(item => item.row.is_burn_uid);
+  const burnedAlpha = burned.reduce((sum, item) => sum + item.alpha, 0);
+  // Shares are of the whole miner pool, burned incentive included, as Taostats shows them (they add up to 100%).
+  const pool = total + burnedAlpha;
   const price = finite(prices?.now) ?? finite(economy?.spot_price_tao);
   const change = past => price && finite(past) ? price / past - 1 : null;
   return {
@@ -158,10 +162,11 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
     priceDayAgo: finite(prices?.dayAgo), priceWeekAgo: finite(prices?.weekAgo),
     priceChange1d: change(prices?.dayAgo),
     priceChange7d: change(prices?.weekAgo),
-    // Share of the TAO injected per block across all subnets (what Taostats shows), not Metagraphed's emission_share.
+    // Share of the TAO emitted per block across all subnets, not Metagraphed's emission_share.
     emissionShare: finite(taoShare),
-    shareBasis: 'tao-per-block',
-    taoPerBlock: finite(economy?.tao_in_emission_tao),
+    shareBasis: 'tao-emission',
+    taoPerBlock: taoEmission(economy),
+    taoInPerBlock: finite(economy?.tao_in_emission_tao),
     poolTao: finite(economy?.tao_in_pool_tao),
     registrationCost: finite(economy?.registration_cost_tao),
     registrationAllowed: economy?.registration_allowed ?? null,
@@ -174,18 +179,29 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
     earningMiners: earning.length,
     earningColdkeys: operators.size,
     minerEmission: graph ? total : null,
-    burnedEmission: graph ? mining.filter(item => item.row.is_burn_uid).reduce((sum, item) => sum + item.alpha, 0) : null,
+    burnedEmission: graph ? burnedAlpha : null,
+    burnedShare: graph && pool ? burnedAlpha / pool : null,
+    burnUids: burned.map(item => item.row.uid),
     epochEmission: graph ? neurons.reduce((sum, row) => sum + (row.emission_tao > 0 ? row.emission_tao : 0), 0) : null,
     topMiners: earning.slice(0, 5).map(({ row, alpha }) => ({ uid: row.uid, hotkey: row.hotkey, coldkey: row.coldkey, emission: alpha })),
     topOperators: [...operators.values()].sort((a, b) => b.emission - a.emission).slice(0, 5)
-      .map(group => ({ ...group, share: total ? group.emission / total : null })),
+      .map(group => ({ ...group, share: pool ? group.emission / pool : null })),
   };
 }
 
-// Each subnet's share of the TAO injected per block across every subnet.
+// The TAO a subnet is emitted per block: what goes straight into its pool (SubnetTaoInEmission) plus the excess
+// (SubnetExcessTao), the part above what the pool takes at the current price. Together they share out the whole
+// block emission; tao_in alone leaves out most of it (0.19 of 0.5 τ on 4 Dec 2026) and skews every share.
+function taoEmission(row) {
+  if (!row) return null;
+  const parts = [row.tao_in_emission_tao, row.excess_tao].map(value => value > 0 ? value : 0);
+  return Number.isFinite(row.tao_in_emission_tao) ? parts[0] + parts[1] : null;
+}
+
+// Each subnet's share of the TAO emitted per block across every subnet.
 function taoShares(subnets) {
-  const total = (subnets || []).reduce((sum, row) => sum + (row.tao_in_emission_tao > 0 ? row.tao_in_emission_tao : 0), 0);
-  return new Map((subnets || []).map(row => [row.netuid, total > 0 ? (row.tao_in_emission_tao || 0) / total : null]));
+  const total = (subnets || []).reduce((sum, row) => sum + (taoEmission(row) || 0), 0);
+  return new Map((subnets || []).map(row => [row.netuid, total > 0 ? (taoEmission(row) || 0) / total : null]));
 }
 
 // The on-chain roles of a metagraph row, from what it earns: incentive makes it a miner (the burn UID's is burned),
