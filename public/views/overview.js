@@ -52,7 +52,7 @@ function comparison(subnets) {
       '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
   }).join('');
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Open / listed</th>' +
-    '<th class="numeric" title="Share of the TAO emitted per block across all subnets">Emission</th><th class="numeric" title="All miners together, at the last epoch\'s rate and the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
+    '<th class="numeric" title="Share of the TAO emitted per block across all subnets">Emission</th><th class="numeric" title="The miners\' 41% of a day\'s alpha, less what is burned, at the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
     '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 

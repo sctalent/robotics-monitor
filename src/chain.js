@@ -4,6 +4,8 @@ const FALLBACK_FINNEY_RPC = 'https://bittensor-finney.api.onfinality.io/public';
 // Archive nodes keep old state, so they can answer the price a day and a week ago.
 const ARCHIVE_RPCS = ['https://archive.chain.opentensor.ai', FALLBACK_FINNEY_RPC];
 const BLOCKS_PER_DAY = 7200;
+// Of the alpha a subnet emits, the owner takes 18% and miners and validators 41% each.
+const MINER_CUT = 0.41;
 const ALPHA_PRECOMPILE = '0x0000000000000000000000000000000000000808';
 // ABI selector for getAlphaPrice(uint16); the netuid follows as a 32-byte argument.
 const ALPHA_PRICE_SELECTOR = '0x69e38bc3';
@@ -153,6 +155,8 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
   // Shares are of the whole miner pool, burned incentive included, as Taostats shows them (they add up to 100%).
   const pool = total + burnedAlpha;
   const price = finite(prices?.now) ?? finite(economy?.spot_price_tao);
+  const alphaOut = finite(economy?.alpha_out_emission);
+  const burnedFraction = pool ? burnedAlpha / pool : finite(economy?.miner_burned_fraction);
   const change = past => price && finite(past) ? price / past - 1 : null;
   return {
     block: graph?.block_number ?? economy?.block ?? null,
@@ -179,6 +183,10 @@ function chainSummary(economy, graph, { taoShare = null, prices = null, pricedAt
     earningMiners: earning.length,
     earningColdkeys: operators.size,
     minerEmission: graph ? total : null,
+    // The miners' cut of a day's alpha and the part of it burned: what Taostats shows as unburned / all. The last
+    // epoch (minerEmission) can pay out less than the cut, as on SN131.
+    minerPoolPerDay: alphaOut == null ? null : alphaOut * BLOCKS_PER_DAY * MINER_CUT,
+    minerBurnedFraction: burnedFraction,
     burnedEmission: graph ? burnedAlpha : null,
     burnedShare: graph && pool ? burnedAlpha / pool : null,
     burnUids: burned.map(item => item.row.uid),

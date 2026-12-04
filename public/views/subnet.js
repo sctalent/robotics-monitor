@@ -7,7 +7,7 @@ import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
-import { chainSource, competitionBlock, minerTaoPerDay, rolesOf } from './common.js';
+import { chainSource, competitionBlock, minerPoolTaoPerDay, minerTaoPerDay, rolesOf } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
 import { freshness } from './overview.js';
@@ -283,9 +283,8 @@ function header(meta) {
       (Number.isFinite(chain.taoInPerBlock) && chain.taoInPerBlock < chain.taoPerBlock ? ', ' + tao(chain.taoInPerBlock * 7200) + ' of it straight into the pool' : '') : ''],
     ['Registration', tao(chain.registrationCost), chain.registrationAllowed === false ? 'Closed' : Number.isFinite(chain.openSlots) ? chain.openSlots + ' open slots' : ''],
     ['Miners earning', (chain.earningMiners ?? '—') + ' of ' + (chain.uids ?? '—') + ' UIDs', (chain.earningColdkeys ?? '—') + ' coldkeys · ' + (chain.validators ?? '—') + ' validators earning dividends'],
-    ['Miner emission / day', tao(minerTaoPerDay(chain)), Number.isFinite(chain.minerEmission) ? number.format(Math.round(chain.minerEmission * EPOCHS_PER_DAY)) + ' α · top miner ' +
-      tao(chain.topMiners?.[0] && Number.isFinite(chain.price) ? chain.topMiners[0].emission * EPOCHS_PER_DAY * chain.price : null) +
-      (chain.burnedEmission > 0 ? ' · ' + number.format(Math.round(chain.burnedEmission * EPOCHS_PER_DAY)) + ' α burned' : '') : ''],
+    ['Miner emission / day', tao(minerTaoPerDay(chain)), (chain.minerBurnedFraction > 0 ? 'unburned, of ' + tao(minerPoolTaoPerDay(chain)) + ' (' + share(chain.minerBurnedFraction) + ' burned) · ' : '') +
+      'top miner last epoch ' + tao(chain.topMiners?.[0] && Number.isFinite(chain.price) ? chain.topMiners[0].emission * EPOCHS_PER_DAY * chain.price : null) + ' a day'],
   ];
   const live = chainIsLive();
   return (!live && subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +

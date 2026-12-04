@@ -62,7 +62,7 @@ Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match T
 | 1 d / 7 d change | Price now against the price 7200 and 50400 blocks earlier, read from an archive node by the build |
 | Emission share | The TAO emitted to the subnet per block (`tao_in` plus `excess_tao`), as a share of all subnets' (Metagraphed's own `emission_share` is a different measure) |
 | α / epoch per UID | The chain's last-epoch emission to the hotkey: mining incentive plus validator dividends |
-| Miner emission | Each UID's mining part (incentive × the miner pool), whatever its permit; the burn UID's incentive is shown as burned |
+| Miner emission | Subnet totals: the miners' 41% of a day's alpha at the spot price, less the burned part. Per UID: its mining part of the last epoch (incentive × the miner pool), whatever its permit |
 | Per day | Last epoch × 20 (360-block tempo, 7200 blocks a day) |
 | Validators | Permit holders earning dividends; roles come from what a UID earns, so a permit holder that mines is a miner | GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps seven organisations inside the hourly budget.
 
