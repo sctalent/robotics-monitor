@@ -1,6 +1,8 @@
 # Robotics Subnets Monitor
 
-A monitor for the Bittensor robotics subnets: **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. That is every subnet the Metagraphed registry tags as robotics; when it tags a new one, the monitor raises an alert so it can be added. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
+A monitor for the Bittensor robotics subnets: **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. That is every subnet the Metagraphed registry tags as robotics; when it tags a new one, the monitor raises an alert so it can be added.
+
+It also watches four subnets that are not robotics: **Score (SN44)**, camera computer vision on edge Jetson units; **coldev (SN72)**, a software-development subnet in the slot that was StreetVision; **Sentinel (SN78)**, confidential MCP servers for AI agents in the slot that was Loosh AI, then Vocence and UMI; and **Carbon (SN116)**, fast stand-ins for engineering physics simulations. They have the same pages and alerts and are marked "Not robotics" on the overview. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
 
 Site: https://sctalent.github.io/robotics-monitor/
 
@@ -53,6 +55,8 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN112 THOR | The public orderbook on `thormachines.ai/dashboard` (server-rendered; read from the table rows) |
 | SN124 Swarm | `swarm124.com/api` leaderboard and King of the Hill per active family. The old `api.swarm124.com` is no longer public. |
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
+| SN44 Score, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
+| SN116 Carbon | `dashboard.carbonphysics.ai/data` board index and one file per board: king, to beat, margin, standings, graded counts, crown changes. Read by the build (the files allow no browsers). |
 
 Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match Taostats at the same block. The page reads them live every 20 seconds (`/api/chain`); the build's snapshot is the fallback. How each is measured:
 
@@ -64,7 +68,9 @@ Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match T
 | α / epoch per UID | The chain's last-epoch emission to the hotkey: mining incentive plus validator dividends |
 | Miner emission | Subnet totals: the miners' 41% of a day's alpha at the spot price, less the burned part. Per UID: its mining part of the last epoch (incentive × the miner pool), whatever its permit |
 | Per day | Last epoch × 20 (360-block tempo, 7200 blocks a day) |
-| Validators | Permit holders earning dividends; roles come from what a UID earns, so a permit holder that mines is a miner | GitHub uses the Actions token. GitHub refreshes every 10 minutes (about 20 requests per organisation), which keeps seven organisations inside the hourly budget.
+| Validators | Permit holders earning dividends; roles come from what a UID earns, so a permit holder that mines is a miner |
+
+GitHub uses the Actions token. GitHub refreshes every 15 minutes (about 20 requests per organisation), which keeps eleven organisations inside the token's 1,000 requests an hour.
 
 ## Updates and alerts
 
@@ -77,7 +83,7 @@ Each run compares its snapshots with the previous run's, kept in the Actions cac
 
 ### How fast alerts arrive
 
-A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every other run (every 10 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 11. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
+A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every third run (every 15 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 16. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
 
 ### New seasons, challenges and tracks
 
@@ -94,6 +100,7 @@ Each adapter gives every competition a `rules` map (`rulesOf()` in `src/core.js`
 | SN80 OpenRoboto | Everything in the season's `params` (task runtime, robot, scene, control and execution profile versions and digests, fees), the benchmark, base model and revision, manifest digest. Panel team assignments are left out. |
 | SN124 Swarm | Benchmark version, score schema, interface versions, environments and skills per family |
 | SN131 Unidroid | Brain, simulator, robots, fee, podium split, test mode |
+| SN116 Carbon | Challenge and version (a new version is a new board), rule digest, exam version, to-beat rule, device class, network |
 
 ### Code changes
 

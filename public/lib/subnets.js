@@ -1,5 +1,6 @@
-// The robotics subnets this monitor follows. The page and the server both read this list,
-// so adding a subnet means adding an entry here and an adapter in src/subnets/.
+// The subnets this monitor follows: the robotics subnets, then a few watched alongside them that are not robotics
+// (robotics: false). The page and the server both read this list, so adding a subnet means adding an entry here
+// and an adapter in src/subnets/.
 export const SUBNETS = [
   {
     netuid: 42, slug: 'cadmind', name: 'CADmind', short: 'CADmind',
@@ -44,7 +45,33 @@ export const SUBNETS = [
     site: 'https://unidroid.ai/', competitionsUrl: 'https://unidroid.ai/challenges', github: 'Unidroid-AI',
     details: [['submissions', 'Submissions'], ['validators', 'Validators'], ['resources', 'Brains & datasets']],
   },
+  // Watched alongside, not robotics. Some were once listed as robotics; their slots have changed purpose or owner.
+  {
+    netuid: 44, slug: 'score', name: 'Score', short: 'Score', robotics: false,
+    focus: 'Computer vision on cameras: Jetson units at fuel stations. Physical edge hardware, not robotics.',
+    site: 'https://www.wearescore.com/', competitionsUrl: 'https://www.wearescore.com/', github: 'score-technologies',
+  },
+  {
+    netuid: 72, slug: 'coldev', name: 'coldev', short: 'coldev', robotics: false,
+    focus: 'Collaborative software development. The slot was StreetVision (street imagery for autonomous driving).',
+    site: 'https://www.natix.network/', competitionsUrl: 'https://www.natix.network/', github: 'natixnetwork',
+  },
+  {
+    netuid: 78, slug: 'sentinel', name: 'Sentinel', short: 'Sentinel', robotics: false,
+    focus: 'Confidential MCP servers for AI agents in Intel TDX enclaves. The slot was Loosh AI, then Vocence and UMI.',
+    site: 'https://www.vocence.ai/', competitionsUrl: 'https://www.vocence.ai/', github: 'vocence-78',
+  },
+  {
+    netuid: 116, slug: 'carbon', name: 'Carbon', short: 'Carbon', robotics: false,
+    focus: 'Fast ML stand-ins for engineering physics simulations: King of the Hill per challenge board.',
+    site: 'https://carbonphysics.ai/', competitionsUrl: 'https://dashboard.carbonphysics.ai/', github: 'carbonphysicsai',
+    details: [['boards', 'Boards']],
+  },
 ];
+
+export function isRobotics(subnet) {
+  return subnet?.robotics !== false;
+}
 
 // Metagraph emission is per epoch. Every followed subnet runs a 360-block tempo and a block takes 12 s,
 // so a day of 7200 blocks is 20 epochs.

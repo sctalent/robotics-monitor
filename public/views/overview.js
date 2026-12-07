@@ -1,5 +1,5 @@
-// Home: every robotics subnet side by side, what changed, and what comes next.
-import { SUBNETS } from '../lib/subnets.js';
+// Home: every followed subnet side by side (robotics first, then the ones watched alongside), what changed, and what comes next.
+import { isRobotics, SUBNETS } from '../lib/subnets.js';
 import { chainIsLive, chainOf, overview, state, STATIC } from '../lib/store.js';
 import { badge, date, empty, escape, link, relative, score, share, signedShare, tao, when } from '../lib/ui.js';
 import { eventList, healthState, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
@@ -15,6 +15,7 @@ function subnetCard(subnet) {
   const latestNews = posts.find(post => post.important) || null;
   return '<a class="subnet-card" href="#sn/' + subnet.netuid + '">' +
     '<div class="subnet-card-top"><span class="subnet-id">SN' + subnet.netuid + '</span><strong>' + escape(meta?.name || subnet.name) + '</strong>' +
+    (isRobotics(meta) ? '' : '<small class="subnet-tag" title="Watched alongside the robotics subnets">Not robotics</small>') +
     '<i class="health-dot ' + health + '" title="' + ({ ok: 'All sources responding', partial: 'Some sources failing', down: 'All sources failing' })[health] + '"></i></div>' +
     (lead ? '<div class="subnet-lead"><span class="subnet-lead-name">' + escape(lead.name) + '</span>' + (lead.stage ? badge(lead.stage) : '') + '</div>' +
       '<dl class="subnet-facts"><div><dt>Champion</dt><dd>' + (lead.champion ? who(lead.champion) + ' · ' + score(lead.champion.score) : 'None yet') + '</dd></div>' +
@@ -38,7 +39,7 @@ function comparison(subnets) {
     const discord = state.data.discord?.data?.[subnet.netuid];
     const github = state.data['github-' + meta.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
     const top = chain.topOperators?.[0];
-    return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta.name) + '</a></td>' +
+    return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>') + '</td>' +
       '<td class="numeric">' + open + ' / ' + subnet.competitions.length + '</td>' +
       '<td class="numeric">' + share(chain.emissionShare) + '</td>' +
       '<td class="numeric">' + tao(minerTaoPerDay(chain)) + '</td>' +
@@ -90,8 +91,11 @@ export const overviewView = {
     for (const subnet of SUBNETS) load('github-' + subnet.github, '/api/github?org=' + encodeURIComponent(subnet.github));
   },
   mount(root) {
-    root.innerHTML = '<div class="view-heading"><h1>Robotics subnets</h1><p>' + SUBNETS.map(subnet => escape(subnet.name) + ' (SN' + subnet.netuid + ')').join(', ') +
-      ': competitions, champions, deadlines, chain state, team announcements and code changes.</p></div>' +
+    const named = list => list.map(subnet => escape(subnet.name) + ' (SN' + subnet.netuid + ')').join(', ');
+    const watched = SUBNETS.filter(subnet => !isRobotics(subnet));
+    root.innerHTML = '<div class="view-heading"><h1>Robotics subnets</h1><p>' + named(SUBNETS.filter(isRobotics)) +
+      ': competitions, champions, deadlines, chain state, team announcements and code changes.' +
+      (watched.length ? ' Also watched, not robotics: ' + named(watched) + '.' : '') + '</p></div>' +
       '<div class="table-note freshness" id="freshness" role="status"></div><div class="subnet-grid" id="subnet-grid"></div>' +
       '<div class="overview-panels section-block">' +
       '<section class="panel"><div class="panel-heading"><div><h2>What changed</h2><p>The latest events across all subnets. Alerts also go to Telegram.</p></div>' +

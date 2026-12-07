@@ -9,7 +9,7 @@ import { appendEvents, detectEvents, mergeOverview } from './events.mjs';
 import { readCodeChanges } from './code-changes.mjs';
 import { githubSnapshotName, SUBNETS } from '../public/lib/subnets.js';
 
-const GITHUB_REFRESH_MS = 9.5 * 60_000;
+const GITHUB_REFRESH_MS = 14.5 * 60_000;
 // Compare requests per run, across organisations. A push over the cap is read on a later run.
 const CODE_COMPARE_BUDGET = 15;
 const published = process.env.MONITOR_PAGES_URL;
@@ -75,7 +75,7 @@ const [overview, weights, github, discord, details] = await Promise.all([
   route('/api/sn80/weights').catch(error => stale(previous.weights, error)),
   Promise.all(SUBNETS.map(async subnet => {
     const before = previous.github?.[subnet.github];
-    // GitHub refreshes every other run to stay inside the token's hourly budget.
+    // GitHub refreshes every third run to keep eleven organisations inside the token's hourly budget.
     if (before && !before.stale && Date.now() - Date.parse(before.checkedAt) < GITHUB_REFRESH_MS) return [subnet.github, before];
     return [subnet.github, await route('/api/github?org=' + encodeURIComponent(subnet.github)).catch(error => stale(before, error))];
   })).then(Object.fromEntries),

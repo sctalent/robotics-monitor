@@ -1,9 +1,14 @@
 // One snapshot of every robotics subnet: competitions from its adapter, plus chain state and source health.
 // It also lists subnets the Metagraphed registry tags as robotics that this monitor does not follow yet.
-const COMPETITION_READERS = { 49: readNepher, 58: readAttune, 80: readOpenRoboto, 112: readThor, 124: readSwarm, 131: readUnidroid };
+const COMPETITION_READERS = { 49: readNepher, 58: readAttune, 80: readOpenRoboto, 112: readThor, 116: readCarbon, 124: readSwarm, 131: readUnidroid };
 const COMPETITION_SOURCES = { 49: 'Nepher tournaments', 58: 'Attune Vector', 80: 'OpenRoboto seasons', 112: 'THOR orderbook',
-  124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
-const NO_COMPETITIONS = { 42: 'CADmind publishes no competition or leaderboard data. Chain, miners, GitHub and announcements are tracked.' };
+  116: 'Carbon boards', 124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
+const NO_COMPETITIONS = {
+  42: 'CADmind publishes no competition or leaderboard data. Chain, miners, GitHub and announcements are tracked.',
+  44: 'Not a robotics subnet: computer vision on cameras (Jetson units at fuel stations). Score publishes no competition data; chain, miners, GitHub and announcements are tracked.',
+  72: 'Not a robotics subnet: this slot, once StreetVision (street imagery for autonomous driving), is now coldev, a software-development subnet. No competition data is published; chain, miners, GitHub and announcements are tracked.',
+  78: 'Not a robotics subnet: Sentinel (vocence.ai) runs confidential MCP servers for AI agents. The slot was Loosh AI, then Vocence and UMI. No competition data is published; chain, miners, GitHub and announcements are tracked.',
+};
 
 async function timed(name, task) {
   const started = Date.now();
