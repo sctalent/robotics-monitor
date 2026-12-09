@@ -12,7 +12,7 @@ Site: https://sctalent.github.io/robotics-monitor/
 - **Events** (`#events`): every recorded change, filterable by subnet and kind, with optional browser notifications.
 - **One page per subnet** (`#sn/<netuid>/<section>`), with the same sections for every subnet:
   - **Competitions**: current competitions with stage, champion, standings and schedule, top operators by coldkey, and source health.
-  - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day figures are the last epoch × 20 (every followed subnet runs a 360-block tempo; a day is 7200 blocks).
+  - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
 - **Subnet-specific extras** appear only on that subnet's page. OpenRoboto has **All seasons**, **Submissions** and **Payouts**, because its public API supports them.
@@ -58,17 +58,17 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN44 Score, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
 | SN116 Carbon | `dashboard.carbonphysics.ai/data` board index and one file per board: king, to beat, margin, standings, graded counts, crown changes. Read by the build (the files allow no browsers). |
 
-Chain figures come from Metagraphed (`api.metagraph.sh`) and Finney, and match Taostats at the same block. The page reads them live every 20 seconds (`/api/chain`); the build's snapshot is the fallback. How each is measured:
+An open page subscribes to Finney finalized blocks. At each new head it reads emission flows, the configured split and UID roles at the same block. The overview reads all followed subnets. Subnet pages also read the full UID table. If the subscription goes quiet, the page polls after 20 seconds. Returning to a tab triggers an immediate read. During a Finney outage the page shows its last finalized reading, or indexed data from Metagraphed or a build snapshot on a fresh visit. The displayed source block identifies the reading.
 
 | Figure | Definition |
 |---|---|
 | Alpha price | Spot price at the finalized block (alpha price precompile) |
 | 1 d / 7 d change | Price now against the price 7200 and 50400 blocks earlier, read from an archive node by the build |
-| Emission share | The TAO injected into the subnet's pool per block (`tao_in`), as a share of all TAO emitted per block (`tao_in` plus `excess_tao` over all subnets): Taostats' "Injected %" (Metagraphed's own `emission_share` is a different measure) |
-| α / epoch per UID | The chain's last-epoch emission to the hotkey: mining incentive plus validator dividends |
-| Miner emission | Subnet totals: the miners' 41% of a day's alpha at the spot price, less the burned part. Per UID: its mining part of the last epoch (incentive × the miner pool), whatever its permit |
-| Per day | Last epoch × 20 (360-block tempo, 7200 blocks a day) |
-| Validators | Permit holders earning dividends; roles come from what a UID earns, so a permit holder that mines is a miner |
+| Emission share | Injected share divides the subnet’s pool injection by network TAO issuance at the same block. Total allocation adds the subnet’s excess TAO to the numerator. |
+| α / epoch per UID | Combined last-epoch emission reported by the metagraph, in alpha. Wallet receipts also depend on burns and staking distributions. |
+| Miner emission | Daily projection uses alpha per block × 7200 × the subnet’s configured miner share × (1 − the on-chain withheld fraction). Operator shares weight each funded mechanism’s normalized UID incentives by its emission split. |
+| Per day | Last epoch × 7200 ÷ current subnet tempo in blocks |
+| Validators | The Validator badge follows the current permit. Miner indicates funded incentive, Burn an owner-associated UID whose miner incentive is withheld, and Owner the registered owner hotkey. A UID without a permit can receive dividends. Registered identifies remaining UIDs. The header counts permit holders with positive dividends. |
 
 GitHub uses the Actions token. GitHub refreshes every 15 minutes (about 20 requests per organisation), which keeps eleven organisations inside the token's 1,000 requests an hour.
 
@@ -128,6 +128,7 @@ Without the Telegram secrets, the alert step only logs the message. Without the 
 npm ci
 npm run dev        # http://127.0.0.1:8080, reads every source live
 npm run check      # syntax-checks every file and the server bundle
+npm test           # runs the monitor regression tests
 npm run build:pages
 ```
 

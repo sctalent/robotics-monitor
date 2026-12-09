@@ -30,7 +30,8 @@ const SNAPSHOTS = {
 
 let pagesApi;
 async function respond(path) {
-  const options = { cache: 'no-cache', signal: AbortSignal.timeout(23000) };
+  // The live overview also reads historical prices and can wait on two archive providers.
+  const options = { cache: 'no-cache', signal: AbortSignal.timeout(path === '/api/overview' ? 180000 : path.startsWith('/api/chain') ? 90000 : 23000) };
   if (!STATIC) return fetch(path, options);
   const snapshot = SNAPSHOTS[path];
   if (snapshot) {
@@ -54,6 +55,12 @@ export async function load(key, path, force = false) {
       const response = await respond(path);
       const data = await response.json();
       if (!response.ok) throw new Error((data.error || 'Source unavailable.'));
+      const previous = state.data[key];
+      if (previous?.data?.source === 'finney' && (data.data?.source === 'indexed' ||
+          data.data?.block < previous.data.block)) {
+        state.errors[key] = 'Waiting for the latest finalized block.';
+        return previous;
+      }
       state.data[key] = data;
       if (data.stale) state.errors[key] = data.warning || 'Source delayed. Showing the last good data.';
       else delete state.errors[key];
@@ -82,7 +89,8 @@ export function overviewOf(netuid) { return overview().find(subnet => subnet.net
 
 // Chain figures for a subnet: the live reading the page polls (/api/chain) when it has one, else the build snapshot's.
 export function chainOf(netuid) {
-  const live = state.data.chain?.data?.subnets?.[netuid];
+  const feed = state.data[chainKey(netuid)];
+  const live = feed?.data?.subnets?.[netuid];
   const snapshot = overviewOf(netuid)?.chain;
   if (!live) return snapshot || {};
   // The live poll reads only current prices; the past prices come from the build, which reads an archive node.
@@ -93,6 +101,18 @@ export function chainOf(netuid) {
     priceChange1d: live.priceChange1d ?? change(dayAgo), priceChange7d: live.priceChange7d ?? change(weekAgo) };
 }
 
-export function chainIsLive() {
-  return Boolean(state.data.chain?.data?.subnets) && !state.errors.chain;
+function chainKey(netuid) {
+  return state.route.page === 'subnet' && state.data['chain-' + netuid] ? 'chain-' + netuid : 'chain';
+}
+
+export function graphOf(netuid) {
+  return state.data['chain-' + netuid]?.data?.metagraph;
+}
+
+export function chainIsLive(netuid = state.route.netuid) {
+  const key = chainKey(netuid);
+  const feed = state.data[key];
+  if (feed?.data?.source !== 'finney' || state.errors[key] || Date.now() - Date.parse(feed.data.economicsAt) > 60_000) return false;
+  const rows = netuid ? [feed.data?.subnets?.[netuid]] : Object.values(feed.data?.subnets || {});
+  return rows.length > 0 && rows.every(row => row && !row.missing?.length);
 }

@@ -1,6 +1,6 @@
 // Subnet-specific tabs. Only OpenRoboto (SN80) publishes enough to support them today:
 // every season with its leaderboard, the full submission history, and settlement payouts.
-import { load as loadFeed, note, state, unavailable } from '../lib/store.js';
+import { graphOf, load as loadFeed, note, state, unavailable } from '../lib/store.js';
 import { amt, badge, date, empty, escape, icon, keyCell, link, number, pager, pct, table, toAlpha } from '../lib/ui.js';
 import { identityFor, roleBadge } from './common.js';
 
@@ -41,7 +41,7 @@ function currentTrack() {
   return [track, season];
 }
 
-function neurons() { return state.data['metagraph-80']?.data?.neurons || []; }
+function neurons() { return graphOf(80)?.neurons || []; }
 
 // ---- All seasons ----
 
@@ -71,8 +71,6 @@ function seasonTable(track, info) {
 const seasons = {
   load(load, route, force) {
     if (route.param && TRACKS.some(item => item.id === route.param)) { if (ui.track !== route.param) ui.season = null; ui.track = route.param; }
-    load('metagraph-80', '/api/metagraph?netuid=80', force);
-    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-tracks', '/api/sn80/tracks', force).then(() => {
       const [track, season] = currentTrack();
       if (season && ['sim', 'real', 'task'].includes(track.id)) {
@@ -132,8 +130,6 @@ function loadSubmissions(force) {
 const submissions = {
   load(load, route, force) {
     ui.submissionSeason = /^\d+$/.test(route.param || '') ? route.param : '';
-    load('metagraph-80', '/api/metagraph?netuid=80', force);
-    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-tracks', '/api/sn80/tracks', force).then(() => loadSubmissions(force));
   },
   mount(body) {
@@ -198,8 +194,6 @@ const HISTORICAL_POOLS = [
 
 const payouts = {
   load(load, route, force) {
-    load('metagraph-80', '/api/metagraph?netuid=80', force);
-    load('owner-cut-80', '/api/owner-cut?netuid=80', force);
     load('sn80-settlements', '/api/sn80/settlements', force).then(feed => Promise.all((feed?.data || []).map(pool =>
       load('sn80-settlement-' + pool.competition_id, '/api/sn80/settlement?id=' + pool.competition_id, force))));
   },

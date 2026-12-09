@@ -23,7 +23,7 @@ function subnetCard(subnet) {
       (others > 0 ? '<small class="subnet-more">+' + others + ' more listed</small>' : '')
       : '<p class="subnet-lead empty-lead">No competition listed.</p>') +
     (latestNews ? '<div class="subnet-news" title="' + escape(latestNews.text) + '"><span>Team</span><em>' + escape(latestNews.text.replaceAll('*', '').split('\n').find(line => line.trim()) || '') + '</em><small>' + escape(relative(latestNews.at)) + '</small></div>' : '') +
-    '<dl class="subnet-chain"><div><dt>Emission</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
+    '<dl class="subnet-chain"><div><dt>Injected share</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
     '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
     '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
     '<div><dt>Miners earning</dt><dd>' + (chain.earningMiners ?? '—') + '</dd></div>' +
@@ -37,9 +37,9 @@ function comparison(subnets) {
     const chain = chainOf(subnet.netuid);
     const open = subnet.competitions.filter(item => !['completed', 'archived'].includes(String(item.stage).toLowerCase())).length;
     const discord = state.data.discord?.data?.[subnet.netuid];
-    const github = state.data['github-' + meta.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
+    const github = state.data['github-' + meta?.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
     const top = chain.topOperators?.[0];
-    return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>') + '</td>' +
+    return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta?.name || subnet.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>') + '</td>' +
       '<td class="numeric">' + open + ' / ' + subnet.competitions.length + '</td>' +
       '<td class="numeric">' + share(chain.emissionShare) + '</td>' +
       '<td class="numeric">' + tao(minerTaoPerDay(chain)) + '</td>' +
@@ -53,7 +53,7 @@ function comparison(subnets) {
       '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
   }).join('');
   return '<div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Open / listed</th>' +
-    '<th class="numeric" title="TAO injected into the pool, as a share of all TAO emitted per block">Emission</th><th class="numeric" title="The miners\' 41% of a day\'s alpha, less what is burned, at the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
+    '<th class="numeric" title="TAO injected into the pool, as a share of all TAO emitted per block">Injected share</th><th class="numeric" title="Projected daily miner allocation after withheld incentive, at the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
     '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
@@ -75,20 +75,19 @@ export function freshness() {
   const age = Date.now() - Date.parse(feed.checkedAt);
   const discord = state.data.discord;
   return 'Snapshot ' + date(feed.checkedAt) + ' (' + escape(relative(feed.checkedAt)) + ') · ' +
-    (STATIC ? 'The build refreshes it about every 5 minutes; GitHub every 10.' : 'Read live by this server.') +
-    (chainIsLive() ? ' Chain figures (price, emission, registration) are read live every 20 seconds' +
-      (state.data.chain?.data?.priceBlock ? ', price at block #' + state.data.chain.data.priceBlock.toLocaleString('en') : '') + '.' : '') +
+    (STATIC ? 'The build refreshes it about every 5 minutes and GitHub about every 15 minutes.' : 'Read live by this server.') +
+    (chainIsLive() ? ' Finney finalized block #' + chainOf(state.route.netuid ?? SUBNETS[0].netuid).block.toLocaleString('en') + '.' : ' Showing the latest available chain data.') +
     (discord?.checkedAt ? ' Discord ' + escape(relative(discord.checkedAt)) + (discord.stale ? ' (delayed)' : '') + '.' : '') +
     (age > 30 * 60_000 ? ' <strong class="stale-text">This snapshot is over 30 minutes old.</strong>' : '');
 }
 
 export const overviewView = {
   title: 'Overview',
-  load(load) {
-    load('overview', '/api/overview');
-    load('events', '/api/events');
-    load('discord', '/api/discord');
-    for (const subnet of SUBNETS) load('github-' + subnet.github, '/api/github?org=' + encodeURIComponent(subnet.github));
+  load(load, route, force) {
+    load('overview', '/api/overview', force);
+    load('events', '/api/events', force);
+    load('discord', '/api/discord', force);
+    for (const subnet of SUBNETS) load('github-' + subnet.github, '/api/github?org=' + encodeURIComponent(subnet.github), force);
   },
   mount(root) {
     const named = list => list.map(subnet => escape(subnet.name) + ' (SN' + subnet.netuid + ')').join(', ');
@@ -112,9 +111,11 @@ export const overviewView = {
       (events.baseline && !events.data.length ? '<div class="table-note">The first snapshot set the baseline. Changes from the next build onwards appear here.</div>' : '') +
       eventList((events.data || []).slice(0, 12));
     document.getElementById('overview-upcoming').innerHTML = upcoming(subnets);
-    const candidates = state.data.overview?.data?.candidates || [];
+    const registry = state.data.overview?.data;
+    const candidates = registry?.candidates;
     document.getElementById('overview-compare').innerHTML = (subnets.length ? comparison(subnets) : empty('Loading…')) +
-      '<div class="table-note">' + (candidates.length
+      '<div class="table-note">' + (registry?.staleCandidates ? 'Registry data is delayed. Showing the last known coverage. ' : '') +
+      (!Array.isArray(candidates) ? (registry ? 'Registry coverage is unavailable.' : 'Checking registry coverage…') : candidates.length
         ? 'Also tagged robotics by the Metagraphed registry, not monitored yet: ' + candidates.map(row => link('https://taostats.io/subnets/' + row.netuid, 'SN' + row.netuid + ' ' + row.name)).join(', ') + '.'
         : 'Every subnet the Metagraphed registry tags as robotics is monitored here. A newly tagged subnet raises an alert.') + '</div>';
   },

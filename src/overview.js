@@ -30,12 +30,12 @@ async function readCandidates() {
 }
 
 async function readOverview() {
-  const [economics, candidates, spot] = await Promise.all([
+  const [economics, candidates, spot, splits, flows] = await Promise.all([
     timed('Chain economics', async () => (await upstream(CHAIN + '/economics?limit=300', 'Metagraphed')).data.data.subnets),
     readCandidates().catch(() => null),
     readSpotPrices(SUBNETS.map(subnet => subnet.netuid), { history: true }).catch(() => null),
+    timed('Emission splits', readEmissionSplits), timed('Emission flows', readEmissionFlows),
   ]);
-  const shares = taoShares(economics.value);
   const subnets = await Promise.all(SUBNETS.map(async subnet => {
     const reader = COMPETITION_READERS[subnet.netuid];
     const [graph, detail] = await Promise.all([
@@ -45,11 +45,11 @@ async function readOverview() {
     const economy = economics.value?.find(row => row.netuid === subnet.netuid) || null;
     return {
       netuid: subnet.netuid, name: economy?.name || subnet.name,
-      chain: chainSummary(economy, graph.value, { taoShare: shares.get(subnet.netuid), prices: spot?.prices?.[subnet.netuid],
+      chain: chainSummary(economy, graph.value, { split: splits.value?.get(subnet.netuid), flow: flows.value?.get(subnet.netuid), prices: spot?.prices?.[subnet.netuid],
         pricedAt: spot?.capturedAt || null, priceBlock: spot?.block || null }),
       competitions: identify(detail.value?.competitions || [], graph.value, economy?.owner_hotkey),
       note: detail.value?.note || NO_COMPETITIONS[subnet.netuid] || null,
-      health: [economics.health, graph.health, detail.health],
+      health: [economics.health, graph.health, detail.health, splits.health, flows.health],
     };
   }));
   if (subnets.every(subnet => subnet.health.every(source => !source.ok))) throw new Error('Every robotics source is unavailable.');

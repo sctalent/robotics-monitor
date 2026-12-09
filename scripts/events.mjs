@@ -59,18 +59,21 @@ export function mergeOverview(current, previous, now) {
       .filter(key => subnet.chain?.[key] == null && prior.chain[key] != null).map(key => [key, prior.chain[key]])) : {};
     return {
       ...subnet, health,
-      ...(detailFailed && prior?.competitions?.length ? { competitions: prior.competitions, staleCompetitions: true } : {}),
+      ...(detailFailed && (prior?.health?.[2]?.ok || prior?.health?.[2]?.lastOkAt || prior?.staleCompetitions)
+        ? { competitions: prior.competitions, staleCompetitions: true } : {}),
       ...(chainFailed && prior?.chain ? { chain: prior.chain, staleChain: true } : {}),
       ...(Object.keys(economy).length ? { chain: { ...subnet.chain, ...economy }, staleEconomy: true } : {}),
     };
   });
-  return { ...current, data: { ...current.data, subnets } };
+  const registryFallback = current.data.candidates == null && Array.isArray(previous?.data?.candidates)
+    ? { candidates: previous.data.candidates, staleCandidates: true } : {};
+  return { ...current, data: { ...current.data, ...registryFallback, subnets } };
 }
 
 function overviewEvents(current, previous, add, now) {
   const nowMs = Date.parse(now);
   // A subnet the registry newly tags as robotics, which this monitor does not follow yet.
-  if (Array.isArray(current.data.candidates) && Array.isArray(previous?.data?.candidates)) {
+  if (!current.data.staleCandidates && Array.isArray(current.data.candidates) && Array.isArray(previous?.data?.candidates)) {
     const known = new Set(previous.data.candidates.map(row => row.netuid));
     for (const row of current.data.candidates.filter(item => !known.has(item.netuid))) {
       add({ netuid: row.netuid, subnet: row.name, id: 'candidate:' + row.netuid + ':' + row.name, severity: 'alert', kind: 'subnet',
@@ -82,12 +85,14 @@ function overviewEvents(current, previous, add, now) {
   for (const subnet of current.data.subnets) {
     const prior = before.get(subnet.netuid);
     const tag = { netuid: subnet.netuid, subnet: subnet.name };
-    const fresh = !subnet.staleCompetitions && prior && !prior.staleCompetitions && prior.health?.[2]?.ok !== false;
-    if (fresh) {
+    const hadCompetitions = prior && (prior.health?.[2]?.ok !== false || prior.staleCompetitions || prior.health?.[2]?.lastOkAt);
+    if (subnet.health?.[2]?.ok !== false && !subnet.staleCompetitions && hadCompetitions) {
       const old = new Map((prior.competitions || []).map(item => [item.id, item]));
       for (const competition of subnet.competitions) {
         const was = old.get(competition.id);
-        const base = subnet.netuid + ':' + competition.id;
+        // A champion can regain a title and a competition can reopen. Identify the observed transition
+        // by its baseline snapshot so a later recurrence is distinct and a retry is deduplicated.
+        const base = subnet.netuid + ':' + competition.id + ':' + (previous.checkedAt || now);
         if (!was) {
           // A kind the subnet has not listed before (a new OpenRoboto track, a new Unidroid brain) is called out as a new track.
           const newTrack = competition.kind && (prior.competitions || []).length && !(prior.competitions || []).some(item => item.kind === competition.kind);
@@ -127,7 +132,7 @@ function overviewEvents(current, previous, add, now) {
       const listed = new Set(subnet.competitions.map(item => item.id));
       for (const was of prior.competitions || []) {
         if (!listed.has(was.id)) {
-          add({ ...tag, id: subnet.netuid + ':' + was.id + ':gone', severity: 'notice', kind: 'competition', url: was.url,
+          add({ ...tag, id: subnet.netuid + ':' + was.id + ':gone:' + (previous.checkedAt || now), severity: 'notice', kind: 'competition', url: was.url,
             title: was.name + ' is no longer listed', detail: 'Last seen ' + [was.status, was.stage].filter(Boolean).join(' / ') + '.' });
         }
       }
@@ -166,7 +171,7 @@ function overviewEvents(current, previous, add, now) {
     }
     for (const source of subnet.health) {
       // Chain economics is one shared source, so its events carry no subnet.
-      const shared = source.name === 'Chain economics';
+      const shared = ['Chain economics', 'Emission splits', 'Emission flows'].includes(source.name);
       const owner = shared ? { netuid: null, subnet: 'All subnets' } : tag;
       const scope = shared ? 'shared' : subnet.netuid;
       if (!source.ok && source.failingSince && nowMs - Date.parse(source.failingSince) >= SOURCE_DOWN_MS) {
@@ -254,8 +259,8 @@ function githubEvents(current, previous, subnets, add) {
     }
     for (const group of groups.values()) add(group.length > 1 ? groupEvent(group, tag, subnet.github) : codeEvent(group[0], tag));
     const diffed = new Set(changes.filter(change => !change.newRepo).map(change => change.repo));
-    // A partial or missing snapshot on either side would make old items look new.
-    if (!now?.data || !before?.data || now.stale || before.stale) continue;
+    // A stale previous snapshot retains the last successful rows and checkedAt.
+    if (!now?.data || !before?.data || now.stale) continue;
     const seen = new Set(before.data.map(alertIdentity));
     const since = Date.parse(before.checkedAt) - 3600_000;
     const fresh = now.data.filter(row => !seen.has(alertIdentity(row)) && Date.parse(row.date) >= since);

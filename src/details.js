@@ -10,18 +10,6 @@ const DETAIL_READERS = {
 
 const IDENTITY = [['uid', 'UID', 'uid'], ['role', 'Role', 'role'], ['hotkey', 'Hotkey', 'hotkey'], ['coldkey', 'Coldkey', 'coldkey']];
 
-function enrichRows(rows, graph, ownerHotkey) {
-  if (!graph?.neurons?.length) return rows;
-  const byHotkey = new Map(graph.neurons.map(row => [row.hotkey, row]));
-  const byUid = new Map(graph.neurons.map(row => [row.uid, row]));
-  return rows.map(entry => {
-    if (!entry.hotkey && entry.uid == null) return entry;
-    const row = entry.hotkey ? byHotkey.get(entry.hotkey) : byUid.get(Number(entry.uid));
-    if (!row) return entry.hotkey ? { ...entry, uid: null, role: ['Unregistered'] } : entry;
-    return { ...entry, uid: row.uid, hotkey: entry.hotkey || row.hotkey, coldkey: row.coldkey, role: roleOf(row, ownerHotkey) };
-  });
-}
-
 // Parses every <table> on a server-rendered page into header names and cell texts.
 function htmlTables(page) {
   return [...page.matchAll(/<table[\s\S]*?<\/table>/g)].map(([table]) => ({
@@ -44,7 +32,7 @@ async function readDetails(netuid) {
       if (section.type !== 'table') continue;
       const identified = section.rows.some(row => row.hotkey || row.uid != null);
       if (!identified) continue;
-      section.rows = enrichRows(section.rows, graph, owner);
+      section.rows = section.rows.map(row => matchIdentity(row, graph, owner));
       // Identity columns go right after the first column, in a fixed order, unless the section placed them itself.
       if (!section.columns.some(([, , kind]) => kind === 'role')) {
         const rest = section.columns.filter(([key]) => !IDENTITY.some(([id]) => id === key));

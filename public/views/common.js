@@ -1,10 +1,11 @@
 // Pieces shared by the overview, the events page and the subnet pages.
-import { chainIsLive, chainOf, state } from '../lib/store.js';
+import { matchIdentity } from '../lib/roles.js';
+import { chainIsLive, chainOf, graphOf } from '../lib/store.js';
 import { badge, date, empty, escape, keyCell, link, relative, score, short, table, when } from '../lib/ui.js';
 
 // The miners' cut of a day's alpha in TAO at the spot price: all of it, or what is left after the burn.
 export function minerPoolTaoPerDay(chain) {
-  return Number.isFinite(chain?.minerPoolPerDay) && Number.isFinite(chain?.price) ? chain.minerPoolPerDay * chain.price : null;
+  return chain?.emissionSplit && Number.isFinite(chain.minerPoolPerDay) && Number.isFinite(chain?.price) ? chain.minerPoolPerDay * chain.price : null;
 }
 
 export function minerTaoPerDay(chain) {
@@ -12,21 +13,12 @@ export function minerTaoPerDay(chain) {
   return all != null && Number.isFinite(chain.minerBurnedFraction) ? all * (1 - chain.minerBurnedFraction) : null;
 }
 
-// The on-chain roles of a metagraph row, from what it earns (the same rule as roleOf in src/chain.js): incentive makes
-// it a miner (the burn UID's incentive is burned), dividends a validator. A permit holder earning nothing is a validator.
-export function rolesOf(row, ownerHotkey) {
-  if (!row) return ['Unregistered'];
-  const roles = [];
-  if (row.incentive > 0) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
-  if (row.dividends > 0 || (row.validator_permit && !(row.incentive > 0))) roles.push('Validator');
-  if (!roles.length) roles.push(row.is_burn_uid ? 'Burn' : 'Miner');
-  return ownerHotkey && row.hotkey === ownerHotkey ? ['Owner', ...roles] : roles;
-}
-
 // A short "Live · block #…" or "Snapshot" marker for chain figures.
 export function chainSource(chain) {
-  if (chainIsLive() && Number.isSafeInteger(chain?.priceBlock)) return 'Live · price at block #' + chain.priceBlock.toLocaleString('en');
-  return chainIsLive() ? 'Live' : 'From the last snapshot';
+  const blocks = [['emissions', chain.emissionBlock], ['split', chain.emissionSplit?.observedBlock], ['roles', chain.capturedAt ? chain.block : null], ['price', chain.priceBlock]]
+    .filter(([, block]) => Number.isSafeInteger(block)).map(([label, block]) => label + ' #' + block.toLocaleString('en'));
+  if (chainIsLive()) return 'Finney finalized block #' + chain.block.toLocaleString('en') + ' · emissions, split and UID roles';
+  return ['Last available data', ...blocks].join(' · ');
 }
 
 export function roleBadge(role) {
@@ -36,11 +28,10 @@ export function roleBadge(role) {
 
 // Current UID, coldkey and roles of a hotkey on a subnet, from its loaded metagraph (for live tables in the page).
 export function identityFor(netuid, hotkey) {
-  const neurons = state.data['metagraph-' + netuid]?.data?.neurons;
-  if (!neurons || !hotkey) return null;
-  const row = neurons.find(item => item.hotkey === hotkey);
-  const owner = state.data['owner-cut-' + netuid]?.data?.hotkey || chainOf(netuid).ownerHotkey;
-  return { uid: row?.uid ?? null, coldkey: row?.coldkey || null, roles: rolesOf(row, owner) };
+  const graph = graphOf(netuid);
+  if (!graph || !hotkey) return null;
+  const entry = matchIdentity({ hotkey }, graph, chainOf(netuid).ownerHotkey);
+  return { uid: entry.uid, coldkey: entry.coldkey, roles: entry.role };
 }
 
 export function nextStep(competition) {

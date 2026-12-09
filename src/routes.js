@@ -11,7 +11,7 @@ function apiRoute(url) {
   switch (url.pathname) {
     case '/api/overview': return [300, readOverview];
     // Live chain figures for every subnet; the page polls this between build snapshots.
-    case '/api/chain': return [15, readChainLive];
+    case '/api/chain': return params.has('netuid') ? (known ? [0, () => readChainLive(netuid)] : null) : [0, readChainLive];
     // The build records events and Discord announcements; a live server only serves the published copies.
     case '/api/events': return [300, async () => ({ data: [], note: 'Events are recorded by the Pages build.' })];
     case '/api/discord': return [300, async () => ({ data: {}, note: 'Announcements are collected by the Pages build.' })];

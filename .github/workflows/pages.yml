@@ -36,6 +36,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
+      - run: npm test
       # Events compare each run's snapshots with the previous run's, kept in the Actions cache.
       - name: Restore monitor state
         uses: actions/cache/restore@v4

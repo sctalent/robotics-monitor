@@ -8,9 +8,14 @@
     "dev": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "build:pages": "node scripts/build-pages.mjs",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "test": "node --test"
   },
   "dependencies": {
     "mongodb": "^6.22.0"
+  },
+  "devDependencies": {
+    "@polkadot-api/substrate-bindings": "^0.21.2",
+    "esbuild": "^0.28.2"
   }
 }

@@ -1,7 +1,6 @@
 // GitHub activity for one organisation: default-branch commits and releases of recently active
 // repositories, plus the most recently updated issues and pull requests.
-// About 2 requests per active repository and 2 per organisation, which keeps four organisations
-// inside the Actions token's hourly budget at one refresh every 10 minutes.
+// Each refresh uses about two requests per active repository and two per organisation.
 const ACTIVE_DAYS = 30;
 const MAX_REPOS = 8;
 

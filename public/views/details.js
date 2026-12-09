@@ -1,6 +1,7 @@
 // Renders a subnet's detail tabs from its build snapshot (details-<netuid>.json). The server describes each tab
 // as sections (facts or tables with typed columns), so every subnet's extra tabs use this one renderer.
-import { note, state, unavailable } from '../lib/store.js';
+import { matchIdentity } from '../lib/roles.js';
+import { chainOf, graphOf, note, state, unavailable } from '../lib/store.js';
 import { badge, date, empty, escape, keyCell, link, number, relative } from '../lib/ui.js';
 import { roleBadge } from './common.js';
 
@@ -84,11 +85,23 @@ export function renderDetails(body, netuid, tab) {
   if (!sections) { body.innerHTML = note(key) + empty('This tab is not in the latest snapshot yet.'); return; }
   // Re-rendering on every refresh would drop the search box's focus, so only a new snapshot redraws the tab.
   const id = key + ':' + tab + ':' + feed.checkedAt;
-  if (body.dataset.detail === id) return;
+  const graph = graphOf(netuid);
+  const owner = chainOf(netuid).ownerHotkey;
+  const identity = graph ? graph.block_number + ':' + owner : '';
+  if (body.dataset.detail === id && body.dataset.identity === identity) return;
   if (view.key !== key + ':' + tab) { view.key = key + ':' + tab; view.tables = {}; }
+  body.sections = sections.map(section => section.columns?.some(([, , kind]) => kind === 'role') && graph
+    ? { ...section, rows: section.rows.map(row => matchIdentity(row, graph, owner)) } : section);
+  body.dataset.identity = identity;
+  if (body.dataset.detail === id) {
+    body.querySelectorAll('[data-detail-table]').forEach(table => {
+      const index = Number(table.dataset.detailTable);
+      table.innerHTML = tableBody(body.sections[index], index);
+    });
+    return;
+  }
   body.dataset.detail = id;
-  body.sections = sections;
   body.innerHTML = note(key) + '<div class="table-note">Snapshot ' + escape(relative(feed.checkedAt)) +
-    '. UIDs, roles and coldkeys are matched by hotkey (or UID where the source gives no hotkey) against the subnet’s current metagraph.</div>' +
-    sections.map(sectionHtml).join('');
+    '. UIDs, roles and coldkeys are matched by hotkey (or UID where the source gives no hotkey) and update with the subnet metagraph.</div>' +
+    body.sections.map(sectionHtml).join('');
 }

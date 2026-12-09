@@ -1,5 +1,4 @@
-// Shared server code. The build concatenates public/lib/*.js, src/core.js, src/chain.js, src/subnets/*.js,
-// src/overview.js and src/routes.js into one module, so these files share one scope and have no imports.
+// Shared by the server and the static site’s browser API bundle.
 const CHAIN = 'https://api.metagraph.sh/api/v1';
 const GITHUB = 'https://api.github.com';
 const monitorAgent = typeof window === 'undefined' ? { 'User-Agent': 'Robotics-Subnets-Monitor/2.0' } : {};
@@ -17,6 +16,7 @@ class SourceError extends Error {
 
 async function upstream(url, service, headers = {}) {
   const response = await fetch(url, {
+    ...(url.startsWith(CHAIN + '/') ? { cache: 'no-cache' } : {}),
     headers: { Accept: 'application/json', ...monitorAgent, ...headers },
     signal: AbortSignal.timeout(15000),
   });

@@ -1,5 +1,5 @@
 // Builds the static site for GitHub Pages and takes this run's snapshots:
-// overview (all subnets), GitHub per organisation (every 10 minutes), Discord announcements and the event log.
+// overview (all subnets), GitHub per organisation (about every 15 minutes), Discord announcements and the event log.
 // The previous run's state comes from MONITOR_STATE_FILE (Actions cache) or, failing that, the published site.
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';

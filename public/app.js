@@ -1,4 +1,5 @@
 // Router and refresh loop. Routes: #overview, #events, #sn/<netuid>/<section>/<param>.
+import { watchBlocks } from './lib/live.js';
 import { load, setRenderer, state } from './lib/store.js';
 import { SUBNETS, subnetByNetuid, tabsOf } from './lib/subnets.js';
 import { escape, icon } from './lib/ui.js';
@@ -44,8 +45,11 @@ function navigation(route) {
 function render() {
   const route = state.route;
   VIEWS[route.page].update(route);
-  const failed = ['overview', 'events'].some(key => state.errors[key]);
-  const loaded = state.data.overview;
+  const overview = state.data.overview?.data;
+  const liveKey = route.page === 'subnet' ? 'chain-' + route.netuid : 'chain';
+  const failed = [liveKey, 'overview', 'events'].some(key => state.errors[key]) || overview?.staleCandidates ||
+    (overview && !Array.isArray(overview.candidates)) || overview?.subnets.some(subnet => subnet.health.some(source => !source.ok));
+  const loaded = state.data.overview || (route.page === 'events' && state.data.events);
   $('source-status').className = 'source-status' + (failed ? ' partial' : loaded ? ' live' : '');
   $('source-status').innerHTML = '<i></i>' + (failed ? 'Source delayed' : loaded ? 'Sources connected' : 'Connecting');
 }
@@ -73,8 +77,8 @@ setRenderer(render);
 $('subnet-nav').innerHTML = SUBNETS.map(subnet => '<a href="#sn/' + subnet.netuid + '" data-nav="sn' + subnet.netuid + '"><span class="nav-id">SN' + subnet.netuid +
   '</span>' + escape(subnet.name) + '</a>').join('');
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
-$('refresh').addEventListener('click', () => refresh(true));
-window.addEventListener('hashchange', show);
+$('refresh').addEventListener('click', () => { refresh(true); pollChain(); });
+window.addEventListener('hashchange', () => { show(); pollChain(); });
 document.addEventListener('click', async event => {
   const copy = event.target.closest('button')?.dataset.copy;
   if (!copy) return;
@@ -93,19 +97,13 @@ function announce(message) {
 show();
 load('events', '/api/events').then(notifyNewAlerts);
 
-// Chain figures (price, emission, registration) are read live every 20 seconds, faster than the build's snapshots,
-// and so is the metagraph table on a Miners page.
 function pollChain() {
-  if (document.hidden) return;
-  load('chain', '/api/chain', true);
   const route = state.route;
-  if (route.page === 'subnet' && route.section === 'miners') {
-    load('metagraph-' + route.netuid, '/api/metagraph?netuid=' + route.netuid, true);
-    load('price-' + route.netuid, '/api/price?netuid=' + route.netuid, true);
-  }
+  if (document.hidden || route.page === 'events') return;
+  if (route.page === 'subnet') return load('chain-' + route.netuid, '/api/chain?netuid=' + route.netuid, true);
+  return load('chain', '/api/chain', true);
 }
-pollChain();
-setInterval(pollChain, 20_000);
+watchBlocks(pollChain);
 let last = Date.now();
 setInterval(() => {
   if (document.hidden || Date.now() - last < 120_000) return;

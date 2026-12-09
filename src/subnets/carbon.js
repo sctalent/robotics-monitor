@@ -5,8 +5,10 @@ const CARBON_SITE = 'https://dashboard.carbonphysics.ai/';
 
 async function carbonBoards() {
   const { data: index } = await upstream(CARBON + '/index.json', 'Carbon');
-  return Promise.all((index.boards || []).map(async entry => {
-    const board = await upstream(CARBON + '/boards/' + encodeURIComponent(entry.slug) + '.json', 'Carbon').then(result => result.data, () => null);
+  if (!Array.isArray(index?.boards)) throw new Error('Carbon returned an incomplete board index.');
+  return Promise.all(index.boards.map(async entry => {
+    const { data: board } = await upstream(CARBON + '/boards/' + encodeURIComponent(entry.slug) + '.json', 'Carbon');
+    if (!board?.challenge) throw new Error('Carbon returned an incomplete board for ' + entry.slug + '.');
     return { entry, board };
   }));
 }
@@ -46,11 +48,11 @@ async function readCarbon() {
         rank: row.rank ?? index + 1, hotkey: row.hotkey, score: finite(row.best?.total), detail: row.hotkey === king ? 'king' : null,
       })),
       entries: finite(counts.graded),
-      note: board ? [
+      note: [
         Number.isFinite(launch.to_beat) ? 'To beat ' + launch.to_beat + (Number.isFinite(launch.margin) ? ' (margin ' + launch.margin + ')' : '') + '.' : '',
         counts.graded != null ? counts.graded + ' graded, ' + (counts.scored ?? 0) + ' scored, ' + (counts.gate_failed ?? 0) + ' failed a gate.' : '',
         launch.king_stability ? 'King ' + String(launch.king_stability).toLowerCase() + '.' : '',
-      ].filter(Boolean).join(' ') || null : 'Board file unavailable.',
+      ].filter(Boolean).join(' ') || null,
       rules: carbonRules(board, entry),
     };
   });
