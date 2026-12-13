@@ -158,3 +158,96 @@ test('emission projections use the subnet split, measured withholding and funded
   assert.deepEqual([chain.earningMiners, chain.validatorPermits, chain.validators], [1, 2, 1]);
   assert.equal(chain.epochEmission, 200);
 });
+
+test('deadline alerts when a step enters the window and stays quiet as the deadline moves inside it', () => {
+  const withDeadline = (minute, due) => snapshot(minute, [{ ...competition('A'), schedule: [{ label: 'Reward ends', at: at(due) }] }]);
+  const outside = withDeadline(0, 1445);
+  const inside = withDeadline(5, 1445);
+  assert.deepEqual(compare(inside, outside).map(event => event.kind), ['deadline']);
+  const moved = withDeadline(365, 1805);
+  assert.deepEqual(compare(moved, inside), []);
+  const postponed = withDeadline(370, 1820);
+  assert.deepEqual(compare(postponed, moved), []);
+  assert.deepEqual(compare(withDeadline(380, 1820), postponed).map(event => event.kind), ['deadline']);
+  assert.deepEqual(compare(withDeadline(1500, 1510), inside).map(event => event.kind), []);
+  const distinct = withDeadline(365, 1805);
+  distinct.data.subnets[0].competitions[0].schedule[0].label = 'Voting starts';
+  assert.deepEqual(compare(distinct, inside).map(event => event.kind), ['deadline']);
+
+  const prior = mergeOverview(inside, null, inside.checkedAt);
+  const outage = mergeOverview(snapshot(1500, null), prior, at(1500));
+  const recovered = withDeadline(1505, 1600);
+  assert.equal(compare(recovered, outage).some(event => event.kind === 'deadline'), false);
+});
+
+test('emission changes need both a 25% relative move and a 0.01 percentage point absolute move', () => {
+  const withShare = (minute, emissionShare) => {
+    const result = snapshot(minute, []);
+    result.data.subnets[0].chain = { emissionShare, shareBasis: 'injected-of-emitted' };
+    return result;
+  };
+  assert.deepEqual(compare(withShare(5, 0.00004), withShare(0, 0.00002)), []);
+  assert.deepEqual(compare(withShare(5, 0.0021), withShare(0, 0.002)), []);
+  assert.deepEqual(compare(withShare(5, 0.003), withShare(0, 0.002)).map(event => event.title), ['Emission share rose to 0.30%']);
+});
+
+test('an Attune detail failure keeps the champion and recovery does not repeat the alert', async t => {
+  let payload = { king: { uid: 560 }, ranks: [] };
+  t.mock.method(globalThis, 'fetch', async url => {
+    const path = new URL(url).pathname;
+    if (path === '/v1/skills') return Response.json([{ id: 'bin-picking', name: 'Bin picking', leaves: [{ id: 'expert', kind: 'expert' }] }]);
+    if (path === '/v1/skills/bin-picking/expert' && payload !== undefined) return Response.json(payload);
+    return new Response(null, { status: 503 });
+  });
+  const worker = await workerBundle();
+  const read = async minute => {
+    const { data } = await (await worker.fetch(new Request('https://attune.test/api/overview?run=' + minute))).json();
+    return { checkedAt: at(minute), data: { subnets: [data.subnets.find(item => item.netuid === 58)] } };
+  };
+  const good = mergeOverview(await read(0), null, at(0));
+  payload = undefined;
+  const failed = mergeOverview(await read(5), good, at(5));
+  assert.equal(failed.data.subnets[0].health[2].ok, false);
+  assert.equal(failed.data.subnets[0].competitions[0].champion.uid, 560);
+  assert.deepEqual(compare(failed, good), []);
+  assert.equal((await worker.fetch(new Request('https://attune.test/api/details?netuid=58'))).status, 502);
+  payload = {};
+  const malformed = mergeOverview(await read(10), failed, at(10));
+  assert.equal(malformed.data.subnets[0].health[2].ok, false);
+  payload = { king: { uid: 560 }, ranks: [] };
+  const recovered = mergeOverview(await read(15), malformed, at(15));
+  assert.equal(recovered.data.subnets[0].health[2].ok, true);
+  assert.deepEqual(compare(recovered, malformed), []);
+  payload = { king: null, ranks: [] };
+  const cleared = await read(20);
+  assert.equal(cleared.data.subnets[0].health[2].ok, true);
+  assert.match(compare(cleared, recovered)[0].title, /No champion listed/);
+});
+
+test('THOR displays published revenue without recreating old orderbook entries', async t => {
+  const headers = ['Date', 'Ref', 'Type', 'Status', 'Amount', 'Transaction'];
+  const table = '<table><thead><tr>' + headers.map(label => '<th>' + label + '</th>').join('') + '</tr></thead><tbody>';
+  let page = table + '<tr><td>9 Dec 2026</td><td>THR-002</td><td>Revenue</td><td><span>Paid</span></td>' +
+    '<td>25,000 USDC</td><td>Settled off-chain</td></tr></tbody></table>';
+  let cancelled = false;
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (String(url) !== 'https://thormachines.ai/revenue') return new Response(null, { status: 503 });
+    if (!page.includes('</table>')) return new Response(page);
+    return new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode(page)); },
+      cancel() { cancelled = true; },
+    }));
+  });
+  const worker = await workerBundle();
+  const overview = await (await worker.fetch(new Request('https://thor.test/api/overview'))).json();
+  const thor = overview.data.subnets.find(item => item.netuid === 112);
+  assert.deepEqual(thor.competitions, []);
+  assert.equal(thor.health.find(source => source.name === 'THOR revenue').ok, true);
+  const details = await (await worker.fetch(new Request('https://thor.test/api/details?netuid=112'))).json();
+  assert.equal(cancelled, true);
+  assert.deepEqual(details.data.tabs.revenue[0].rows, [{ date: '9 Dec 2026', ref: 'THR-002', type: 'Revenue',
+    status: 'Paid', amount: '25,000 USDC', transaction: 'Settled off-chain' }]);
+  page = '<h1>Revenue</h1>';
+  const broken = await worker.fetch(new Request('https://thor.test/api/details?netuid=112&run=2'));
+  assert.equal(broken.status, 502);
+});

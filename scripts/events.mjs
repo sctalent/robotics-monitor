@@ -5,6 +5,7 @@ import { alertIdentity, CODE_CATEGORIES } from '../public/lib/github.js';
 
 const KEEP_EVENTS = 500;
 const DEADLINE_WINDOW_MS = 24 * 3600_000;
+const MIN_EMISSION_SHARE_CHANGE = 0.0001; // 0.01 percentage points
 const SOURCE_DOWN_MS = 30 * 60_000;
 const ECONOMY_FIELDS = ['price', 'priceChange1d', 'priceChange7d', 'emissionShare', 'taoPerBlock', 'poolTao',
   'registrationCost', 'registrationAllowed', 'openSlots', 'ownerHotkey', 'ownerColdkey'];
@@ -70,6 +71,11 @@ export function mergeOverview(current, previous, now) {
   return { ...current, data: { ...current.data, ...registryFallback, subnets } };
 }
 
+function withinDeadlineWindow(at, observedAt) {
+  const left = Date.parse(at) - Date.parse(observedAt);
+  return left > 0 && left <= DEADLINE_WINDOW_MS;
+}
+
 function overviewEvents(current, previous, add, now) {
   const nowMs = Date.parse(now);
   // A subnet the registry newly tags as robotics, which this monitor does not follow yet.
@@ -85,11 +91,11 @@ function overviewEvents(current, previous, add, now) {
   for (const subnet of current.data.subnets) {
     const prior = before.get(subnet.netuid);
     const tag = { netuid: subnet.netuid, subnet: subnet.name };
+    const previousCompetitions = new Map((prior?.competitions || []).map(item => [item.id, item]));
     const hadCompetitions = prior && (prior.health?.[2]?.ok !== false || prior.staleCompetitions || prior.health?.[2]?.lastOkAt);
     if (subnet.health?.[2]?.ok !== false && !subnet.staleCompetitions && hadCompetitions) {
-      const old = new Map((prior.competitions || []).map(item => [item.id, item]));
       for (const competition of subnet.competitions) {
-        const was = old.get(competition.id);
+        const was = previousCompetitions.get(competition.id);
         // A champion can regain a title and a competition can reopen. Identify the observed transition
         // by its baseline snapshot so a later recurrence is distinct and a retry is deduplicated.
         const base = subnet.netuid + ':' + competition.id + ':' + (previous.checkedAt || now);
@@ -137,11 +143,13 @@ function overviewEvents(current, previous, add, now) {
         }
       }
     }
-    if (!subnet.staleCompetitions) {
+    if (!subnet.staleCompetitions && subnet.health?.[2]?.ok !== false) {
+      const observedAt = prior?.staleCompetitions ? prior.health?.[2]?.lastOkAt : previous.checkedAt;
       for (const competition of subnet.competitions) {
         for (const step of competition.schedule || []) {
-          const left = Date.parse(step.at) - nowMs;
-          if (left > 0 && left <= DEADLINE_WINDOW_MS) {
+          const previouslySoon = previousCompetitions.get(competition.id)?.schedule?.some(oldStep =>
+            oldStep.label === step.label && withinDeadlineWindow(oldStep.at, observedAt));
+          if (!previouslySoon && withinDeadlineWindow(step.at, now)) {
             add({ ...tag, id: subnet.netuid + ':' + competition.id + ':soon:' + step.label + ':' + step.at, severity: 'alert',
               kind: 'deadline', url: competition.url, title: competition.name + ': ' + step.label + ' within 24 hours',
               detail: step.label + ' at ' + step.at.replace('T', ' ').slice(0, 16) + ' UTC.', due: step.at });
@@ -159,7 +167,8 @@ function overviewEvents(current, previous, add, now) {
           kind: 'chain', title: 'Registration cost fell to ' + b.registrationCost.toPrecision(3) + ' TAO',
           detail: 'Was ' + a.registrationCost.toPrecision(3) + ' TAO.' });
       }
-      if (sameShareBasis && a.emissionShare > 0 && b.emissionShare > 0 && Math.abs(b.emissionShare / a.emissionShare - 1) >= 0.25) {
+      if (sameShareBasis && a.emissionShare > 0 && b.emissionShare > 0 &&
+          Math.abs(b.emissionShare - a.emissionShare) >= MIN_EMISSION_SHARE_CHANGE && Math.abs(b.emissionShare / a.emissionShare - 1) >= 0.25) {
         add({ ...tag, id: subnet.netuid + ':emission:' + now.slice(0, 13), severity: 'notice', kind: 'chain',
           title: 'Emission share ' + (b.emissionShare > a.emissionShare ? 'rose' : 'fell') + ' to ' + (b.emissionShare * 100).toFixed(2) + '%',
           detail: 'Was ' + (a.emissionShare * 100).toFixed(2) + '%.' });

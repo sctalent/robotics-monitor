@@ -46,27 +46,40 @@ function attuneLeaf(skill, leaf, detail) {
   };
 }
 
-async function readAttune() {
+async function readAttuneSkills() {
   const { data: skills } = await upstream(VECTOR + '/v1/skills', 'Attune');
+  if (!Array.isArray(skills)) throw new Error('Attune returned an invalid skills list.');
+  return skills;
+}
+
+async function readAttuneLeaf(base, kind) {
+  const { data: detail } = await upstream(base, 'Attune');
+  if (!detail || typeof detail !== 'object' || Array.isArray(detail) || (kind === 'expert' && !Object.hasOwn(detail, 'king'))) {
+    throw new Error('Attune returned incomplete details for ' + new URL(base).pathname + '.');
+  }
+  return detail;
+}
+
+async function readAttune() {
+  const skills = await readAttuneSkills();
   // Active skills, and inactive ones whose rounds are announced but not started, so a new skill alerts early.
-  const active = (Array.isArray(skills) ? skills : []).filter(skill => skill.active !== false ||
+  const active = skills.filter(skill => skill.active !== false ||
     (skill.leaves || []).some(leaf => /^(upcoming|scheduled|pending|planned|announced)/i.test(leaf.status || '')));
   const competitions = await Promise.all(active.flatMap(skill => (skill.leaves || []).map(async leaf => {
-    const detail = await upstream(VECTOR + '/v1/skills/' + encodeURIComponent(skill.id) + '/' + encodeURIComponent(leaf.kind), 'Attune')
-      .then(result => result.data, () => null);
+    const base = VECTOR + '/v1/skills/' + encodeURIComponent(skill.id) + '/' + encodeURIComponent(leaf.kind);
+    const detail = await readAttuneLeaf(base, leaf.kind);
     return attuneLeaf(skill, leaf, detail);
   })));
   return { competitions, note: 'Vector is Attune’s policy competition; the subnet also pays other programs.' };
 }
 
 async function readAttuneDetails() {
-  const { data: skills } = await upstream(VECTOR + '/v1/skills', 'Attune');
-  const active = (Array.isArray(skills) ? skills : []).filter(skill => skill.active !== false);
+  const active = (await readAttuneSkills()).filter(skill => skill.active !== false);
   const submissions = [], decisions = [], rounds = [], facts = [], contribution = [];
   for (const skill of active) {
     for (const leaf of skill.leaves || []) {
       const base = VECTOR + '/v1/skills/' + encodeURIComponent(skill.id) + '/' + encodeURIComponent(leaf.kind);
-      const detail = await upstream(base, 'Attune').then(result => result.data, () => null);
+      const detail = await readAttuneLeaf(base, leaf.kind);
       const label = skill.name + ' · ' + leaf.name;
       if (leaf.kind !== 'expert') {
         const kpis = detail?.kpis || {};

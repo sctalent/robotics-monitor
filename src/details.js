@@ -10,11 +10,16 @@ const DETAIL_READERS = {
 
 const IDENTITY = [['uid', 'UID', 'uid'], ['role', 'Role', 'role'], ['hotkey', 'Hotkey', 'hotkey'], ['coldkey', 'Coldkey', 'coldkey']];
 
+function cellText(html) {
+  return html.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
+}
+
 // Parses every <table> on a server-rendered page into header names and cell texts.
 function htmlTables(page) {
-  return [...page.matchAll(/<table[\s\S]*?<\/table>/g)].map(([table]) => ({
-    headers: [...table.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(cell => cellText(cell[1])),
-    rows: [...table.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(row => [...row[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map(cell => cellText(cell[1])))
+  return [...page.matchAll(/<table\b[\s\S]*?<\/table>/g)].map(([table]) => ({
+    headers: [...table.matchAll(/<th\b[^>]*>([\s\S]*?)<\/th>/g)].map(cell => cellText(cell[1])),
+    rows: [...table.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/g)].map(row => [...row[1].matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/g)].map(cell => cellText(cell[1])))
       .filter(cells => cells.length > 1),
   }));
 }

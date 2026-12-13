@@ -107,13 +107,9 @@ for (const subnet of SUBNETS) {
 const merged = overview && !overview.stale ? mergeOverview(overview, previous.overview, now) : overview;
 const current = { overview: merged, github, discord };
 // Without an earlier overview there is nothing to compare, so the first run only sets the baseline.
-// It still records deadlines that are already due, silently, so they are not alerted as new on the next run.
 const baseline = !previous.overview?.data?.subnets;
 const events = baseline ? [] : detectEvents({ current, previous, history, subnets: SUBNETS, now });
-const silent = baseline && merged?.data?.subnets
-  ? detectEvents({ current, previous: current, history, subnets: SUBNETS, now }).map(event => ({ ...event, severity: 'notice', baseline: true }))
-  : [];
-const all = appendEvents([...silent, ...events], history);
+const all = appendEvents(events, history);
 
 await write('overview', merged);
 await write('sn80-weights', weights);

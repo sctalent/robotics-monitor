@@ -52,7 +52,7 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN49 Nepher | `api.nepher.ai/tournament/api/v1/tournaments/active/list`. The live leaderboard needs an account; winners appear once decided. |
 | SN58 Attune | `vector.robotensor.ai/v1/skills` and each skill's Expert (King of the Hill) and Contribution rounds |
 | SN80 OpenRoboto | `api.openroboto.ai` competitions, leaderboards, submissions, settlements and weights |
-| SN112 THOR | The public orderbook on `thormachines.ai/dashboard` (server-rendered; read from the table rows) |
+| SN112 THOR | Customer payments and buybacks from the Transactions table on `thormachines.ai/revenue` |
 | SN124 Swarm | `swarm124.com/api` leaderboard and King of the Hill per active family. The old `api.swarm124.com` is no longer public. |
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
 | SN44 Score, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
@@ -83,7 +83,7 @@ Each run compares its snapshots with the previous run's, kept in the Actions cac
 
 ### How fast alerts arrive
 
-A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every third run (every 15 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 16. A source is reported failing after 30 minutes, and deadlines alert once, when the step is within 24 hours.
+A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every third run (every 15 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 16. A source is reported failing after 30 minutes, and deadlines alert when a step first enters the 24-hour window.
 
 ### New seasons, challenges and tracks
 

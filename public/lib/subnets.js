@@ -30,8 +30,8 @@ export const SUBNETS = [
   {
     netuid: 112, slug: 'thor', name: 'THOR', short: 'THOR',
     focus: 'Open-source robotics lab and marketplace for robotics training data: egocentric and teleoperation labelling orders.',
-    site: 'https://thormachines.ai/', competitionsUrl: 'https://thormachines.ai/dashboard', github: 'thorrobotics',
-    details: [['orders', 'Orderbook'], ['revenue', 'Revenue']],
+    site: 'https://thormachines.ai/', competitionsUrl: 'https://thormachines.ai/revenue', github: 'thorrobotics',
+    details: [['revenue', 'Revenue']],
   },
   {
     netuid: 124, slug: 'swarm', name: 'Swarm', short: 'Swarm',
