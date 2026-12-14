@@ -111,7 +111,7 @@ When a repository's default-branch head moves, the build reads the diff of the w
 
 A version bump in the diff and rewritten history (a force-push) are alerts too. When several repositories of one subnet change the same kinds of files in one run (a docs sweep across the organisation), they are sent as one alert listing the repositories. Last seen heads are kept per repository while it is quiet, so a push to a repository that later becomes active again is still read in full. Each subnet's GitHub tab lists the recent changes with their categories.
 
-The first run without earlier state only sets the baseline. Alerts are sent after a successful deploy, and the state is saved only after they are sent, so a failed run repeats its alerts instead of losing them.
+The first run without earlier state only sets the baseline. Each workflow run publishes its own Pages deployment and verifies that the public site serves that run’s files. Alerts are sent after verification, and the state is saved only after they are sent, so a failed run retries its alerts.
 
 ### Repository secrets
 
