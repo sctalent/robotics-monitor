@@ -1,6 +1,5 @@
 // Scheduled snapshots can change without a new Git commit. Give each run its own
 // Pages deployment version and verify that the uploaded snapshot is being served.
-import { createHash } from 'node:crypto';
 import { appendFile, readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -49,7 +48,14 @@ const oidcResponse = await fetch(ACTIONS_ID_TOKEN_REQUEST_URL, {
 });
 if (!oidcResponse.ok) throw new Error('GitHub OIDC returned HTTP ' + oidcResponse.status + '.');
 const { value: oidcToken } = await oidcResponse.json();
-const version = createHash('sha1').update([GITHUB_SHA, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT].join(':')).digest('hex');
+// The Pages API resolves build versions to commits in this repository. Create
+// a commit object with the source tree and use its SHA without moving any branch.
+const source = await github('/git/commits/' + GITHUB_SHA);
+const { sha: version } = await github('/git/commits', {
+  message: 'Pages snapshot for run ' + GITHUB_RUN_ID + ' attempt ' + GITHUB_RUN_ATTEMPT,
+  tree: source.tree.sha,
+  parents: [GITHUB_SHA],
+});
 const deployment = await github('/pages/deployments', {
   artifact_id: artifact.id,
   pages_build_version: version,
