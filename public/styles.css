@@ -258,6 +258,25 @@ tbody tr:hover { background: #fbfaff; }
   main { margin-left: 194px; }
   .track-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
+@media (min-width: 821px) {
+  .sidebar nav { display: flex; flex-direction: column; min-height: 0; }
+  .sidebar nav > a, .sidebar .nav-label, .sidebar-footer { flex: none; }
+  .sidebar .subnet-nav { min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; scrollbar-gutter: stable; }
+  .sidebar .subnet-nav a { padding: 7px 8px; gap: 8px; white-space: normal; }
+  .sidebar .subnet-nav a:focus-visible { outline-offset: -2px; }
+  .sidebar-footer { padding-top: 12px; }
+}
+@media (min-width: 821px) and (max-height: 800px) {
+  .sidebar { padding-block: 14px 12px; }
+  .sidebar .wordmark { margin-bottom: 16px; }
+  .sidebar nav > a { padding-block: 7px; }
+  .sidebar nav > .nav-label { margin-bottom: 6px; }
+  .sidebar .nav-group { margin-top: 12px; }
+  .sidebar .subnet-nav a { padding-block: 5px; margin-bottom: 2px; }
+  .sidebar-footer { padding-top: 8px; }
+  .sidebar-footer .nav-label, .sidebar-footer .network small { display: none; }
+  .sidebar-footer .network { padding-block: 6px; margin-bottom: 5px; }
+}
 @media (max-width: 820px) {
   .sidebar { position: static; width: auto; padding: 9px 14px 0; border: 0; border-bottom: 1px solid var(--border); display: block; }
   .wordmark { margin: 0 0 8px; }
