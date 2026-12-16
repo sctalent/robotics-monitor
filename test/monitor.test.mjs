@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SUBNETS } from '../public/lib/subnets.js';
+import { historySeries, historyWindow, seriesSegments } from '../public/lib/history.js';
 import { serverSource } from '../scripts/bundle.mjs';
-import { detectEvents, mergeOverview } from '../scripts/events.mjs';
+import { detectEvents, extendEventHistory, mergeOverview } from '../scripts/events.mjs';
 
 const at = minute => new Date(Date.UTC(2026, 11, 8, 12, minute)).toISOString();
 const competition = hotkey => ({ id: 'board', name: 'Board', champion: { hotkey } });
@@ -20,6 +21,48 @@ function snapshot(minute, competitions, candidates = []) {
 function compare(current, previous, history = []) {
   return detectEvents({ current: { overview: current }, previous: { overview: previous }, history, subnets: [], now: current.checkedAt });
 }
+
+test('history follows the selected round opening and leaves gaps between missing daily readings', () => {
+  const day = 86_400_000;
+  const now = Date.parse(at(0));
+  const opening = now - 12 * day;
+  const step = (label, time) => ({ label, at: new Date(time).toISOString() });
+  const current = { stage: 'round 9', schedule: [step('Round 10 starts', now + day), step('Round 9 starts', opening)] };
+  assert.deepEqual(historyWindow(current, 'auto', now), { start: opening, end: now, round: true });
+  assert.deepEqual(historyWindow(current, '7', now), { start: now - 7 * day, end: now, round: false });
+  assert.deepEqual(historyWindow({ ...current, schedule: current.schedule.slice(0, 1) }, 'auto', now), historyWindow(null, '7', now));
+  const points = historySeries([{ at: now - 3 * day, price: 1 }, { at: now - 2 * day, price: null }, { at: now - day, price: 3 }],
+    'price', historyWindow(current, 'auto', now));
+  assert.deepEqual(seriesSegments(points).map(segment => segment.map(point => point.value)), [[1], [3]]);
+});
+
+test('subnet history retains events by time across publications without duplicating a retried event', () => {
+  const near = { id: 'kept', at: at(0) };
+  const fresh = { id: 'new', at: at(2) };
+  const old = { id: 'expired', at: '2026-01-01T00:00:00Z' };
+  const published = { data: [near, old], coverageFrom: old.at };
+  const archive = extendEventHistory({ current: [fresh, near], published, now: at(4) });
+  assert.deepEqual(archive.data, [fresh, near]);
+  assert.equal(archive.coverageFrom, '2026-09-09T12:04:00.000Z');
+  assert.deepEqual(extendEventHistory({ current: [fresh], saved: archive, now: at(4) }), archive);
+});
+
+test('daily history skips pre-registration data and the unfinished price candle', async t => {
+  const today = new Date().toISOString().slice(0, 10);
+  const prices = ['2000-01-01', '2000-01-03', today].map(day => ({ bucket_start_iso: day + 'T00:00:00Z', close: .05 }));
+  const points = prices.map(row => ({ snapshot_date: row.bucket_start_iso.slice(0, 10), neuron_count: 7 }));
+  t.mock.method(globalThis, 'fetch', async url => {
+    const path = new URL(url).pathname;
+    if (path.endsWith('/ohlc')) return Response.json({ data: { candles: prices } });
+    if (path.endsWith('/history')) return Response.json({ data: { points } });
+    return Response.json({ data: { entries: [{ netuid: 131, event: 'registered', observed_at: '2000-01-02T12:00:00Z' }] } });
+  });
+  const worker = await workerBundle();
+  const response = await worker.fetch(new Request('https://monitor.test/api/subnet-history?netuid=131'));
+  const { data } = await response.json();
+  assert.deepEqual(data.price, [{ at: Date.parse('2000-01-03T23:59:59.999Z'), price: .05 }]);
+  assert.deepEqual(data.metagraph.map(row => row.uids), [7, 7]);
+});
 
 test('a returning champion alerts again, while replaying the same transition stays silent', () => {
   const a = snapshot(0, [competition('A')]);

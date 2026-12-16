@@ -5,6 +5,7 @@ const VECTOR = 'https://vector.robotensor.ai';
 function attuneLeaf(skill, leaf, detail) {
   const round = detail?.round || leaf.round;
   const steps = schedule([
+    ['Round ' + (round?.n ?? '') + ' starts', round?.starts_at ?? detail?.rounds?.find(item => item.current)?.starts_at],
     ['Round ' + (round?.n ?? '') + ' ends', round?.ends_at],
     ...(leaf.next ? [['Round ' + leaf.next.n + ' starts', leaf.next.starts_at]] : []),
   ]);

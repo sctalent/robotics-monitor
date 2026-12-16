@@ -5,7 +5,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import './build.mjs';
 import { serverSource } from './bundle.mjs';
-import { appendEvents, detectEvents, mergeOverview } from './events.mjs';
+import { appendEvents, detectEvents, extendEventHistory, mergeOverview } from './events.mjs';
 import { readCodeChanges } from './code-changes.mjs';
 import { githubSnapshotName, SUBNETS } from '../public/lib/subnets.js';
 
@@ -67,7 +67,11 @@ const previous = {
   details: state?.details || Object.fromEntries(await Promise.all(SUBNETS.filter(subnet => subnet.details).map(async subnet =>
     [subnet.netuid, await readPublished('details-' + subnet.netuid)]))),
 };
-const history = state?.events || (await readPublished('events'))?.data || [];
+const [publishedEvents, publishedHistoryEvents] = await Promise.all([
+  state?.events ? null : readPublished('events'),
+  readPublished('history-events'),
+]);
+const history = state?.events || publishedEvents?.data || [];
 const now = new Date().toISOString();
 
 const [overview, weights, github, discord, details] = await Promise.all([
@@ -110,6 +114,8 @@ const current = { overview: merged, github, discord };
 const baseline = !previous.overview?.data?.subnets;
 const events = baseline ? [] : detectEvents({ current, previous, history, subnets: SUBNETS, now });
 const all = appendEvents(events, history);
+const historyEvents = extendEventHistory({ current: [...events.slice().reverse(), ...history], published: publishedHistoryEvents,
+  saved: state?.historyEvents, now });
 
 await write('overview', merged);
 await write('sn80-weights', weights);
@@ -117,12 +123,13 @@ await write('discord', discord);
 for (const subnet of SUBNETS) await write(githubSnapshotName(subnet.github), github[subnet.github]);
 for (const [netuid, data] of Object.entries(details)) await write('details-' + netuid, data);
 await write('events', { data: all, checkedAt: now, baseline });
+await write('history-events', historyEvents);
 await writeFile(alertsFile, JSON.stringify(events.filter(event => event.severity === 'alert')));
 if (stateFile) {
   await mkdir(dirname(stateFile), { recursive: true });
   await writeFile(stateFile, JSON.stringify({
     overview: merged && !merged.stale ? merged : previous.overview, github,
-    discord: discord && !discord.stale ? discord : previous.discord, events: all,
+    discord: discord && !discord.stale ? discord : previous.discord, events: all, historyEvents,
     details: Object.fromEntries(Object.entries(details).map(([netuid, data]) => [netuid, data && !data.stale ? data : previous.details?.[netuid]])),
   }));
 }

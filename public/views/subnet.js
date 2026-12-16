@@ -11,6 +11,7 @@ import {
 import { chainSource, competitionBlock, minerPoolTaoPerDay, minerTaoPerDay } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
+import { loadHistory, mountHistory } from './history.js';
 import { freshness } from './overview.js';
 
 const LIVE_QUOTE_MAX_AGE_MS = 10 * 60_000;
@@ -309,6 +310,7 @@ export const subnetView = {
     const netuid = route.netuid;
     const meta = subnetByNetuid(netuid);
     load('overview', '/api/overview', force);
+    if (route.section === 'competitions') loadHistory(load, netuid, force);
     if (route.section === 'miners') {
       load('price-' + netuid, '/api/price?netuid=' + netuid, force);
       load('owner-cut-' + netuid, '/api/owner-cut?netuid=' + netuid, force);
@@ -324,13 +326,24 @@ export const subnetView = {
     reset(meta.netuid);
     const tabs = tabsOf(meta);
     root.innerHTML = '<div class="view-heading subnet-heading"><div><span class="subnet-id large">SN' + meta.netuid + '</span><h1>' + escape(meta.name) + '</h1></div>' +
-      '<p>' + escape(meta.focus) + '</p><div class="panel-actions">' + link(meta.site, 'Official site ↗', 'button') +
+      '<p>' + escape(meta.focus) + '</p><div class="panel-actions">' +
+      (route.section === 'competitions' ? '<button class="button" type="button" data-jump-history>Jump to history</button>' : '') +
+      link(meta.site, 'Official site ↗', 'button') +
       link('https://github.com/' + meta.github, 'GitHub ↗', 'button') + link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></div>' +
       '<div class="table-note freshness" id="freshness"></div><div id="subnet-facts"></div>' +
       '<nav class="tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
         (id === route.section ? ' aria-current="page"' : '') + '>' + escape(label) + '</a>').join('') + '</nav>' +
-      '<section class="panel" id="section-body"></section>';
+      '<section class="panel" id="section-body"></section>' +
+      (route.section === 'competitions' ? '<div class="section-block" id="subnet-history" tabindex="-1" aria-label="Subnet history"></div>' : '');
     const body = root.querySelector('#section-body');
+    if (route.section === 'competitions') {
+      const history = root.querySelector('#subnet-history');
+      route.updateHistory = mountHistory(history, meta.netuid);
+      root.querySelector('[data-jump-history]').addEventListener('click', () => {
+        history.focus({ preventScroll: true });
+        history.scrollIntoView();
+      });
+    }
     if (route.section === 'miners') minersMount(body, meta.netuid);
     if (EXTRAS[meta.netuid]?.sections[route.section]) EXTRAS[meta.netuid].sections[route.section].mount?.(body, route);
     if (meta.details?.some(([id]) => id === route.section)) bindDetails(body);
@@ -364,6 +377,9 @@ export const subnetView = {
     else if (route.section === 'miners') minersUpdate(meta.netuid);
     else if (route.section === 'github') body.innerHTML = githubBody(meta);
     else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);
-    else body.innerHTML = competitionsBody(meta.netuid);
+    else {
+      body.innerHTML = competitionsBody(meta.netuid);
+      route.updateHistory?.();
+    }
   },
 };

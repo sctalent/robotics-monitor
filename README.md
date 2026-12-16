@@ -11,7 +11,7 @@ Site: https://sctalent.github.io/robotics-monitor/
 - **Overview** (`#overview`): a card per subnet, what changed, coming-up deadlines, and a side-by-side table.
 - **Events** (`#events`): every recorded change, filterable by subnet and kind, with optional browser notifications.
 - **One page per subnet** (`#sn/<netuid>/<section>`), with the same sections for every subnet:
-  - **Competitions**: current competitions with stage, champion, standings and schedule, top operators by coldkey, and source health.
+  - **Competitions**: current competitions with stage, champion, standings and schedule, top operators by coldkey, and source health. Below them, daily Metagraphed charts show alpha closing trade price, registered UIDs and alpha emission per epoch. The timeline shows scheduled milestones and recorded subnet events. History starts at the selected competition’s published opening, with a seven-day fallback and seven- and thirty-day overrides. The Pages build retains 90 days of events, starting with the previously published log.
   - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.

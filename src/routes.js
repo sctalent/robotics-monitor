@@ -14,6 +14,8 @@ function apiRoute(url) {
     case '/api/chain': return params.has('netuid') ? (known ? [0, () => readChainLive(netuid)] : null) : [0, readChainLive];
     // The build records events and Discord announcements; a live server only serves the published copies.
     case '/api/events': return [300, async () => ({ data: [], note: 'Events are recorded by the Pages build.' })];
+    case '/api/history-events': return [300, readPublishedHistoryEvents];
+    case '/api/subnet-history': return known ? [900, () => readSubnetHistory(netuid)] : null;
     case '/api/discord': return [300, async () => ({ data: {}, note: 'Announcements are collected by the Pages build.' })];
     case '/api/metagraph': return known ? [60, () => readMetagraph(netuid)] : null;
     case '/api/economics': return known ? [60, () => readEconomics(netuid)] : null;

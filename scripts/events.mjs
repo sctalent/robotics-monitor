@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { alertIdentity, CODE_CATEGORIES } from '../public/lib/github.js';
 
 const KEEP_EVENTS = 500;
+const EVENT_HISTORY_MS = 90 * 86_400_000;
 const DEADLINE_WINDOW_MS = 24 * 3600_000;
 const MIN_EMISSION_SHARE_CHANGE = 0.0001; // 0.01 percentage points
 const SOURCE_DOWN_MS = 30 * 60_000;
@@ -328,4 +329,17 @@ export function detectEvents({ current, previous, history, subnets, now }) {
 
 export function appendEvents(events, history) {
   return [...events.slice().reverse(), ...history].slice(0, KEEP_EVENTS);
+}
+
+// Keep a time-based history for the subnet history without growing the feed polled on every page.
+export function extendEventHistory({ current, published, saved, now }) {
+  const cutoff = Date.parse(now) - EVENT_HISTORY_MS;
+  const coverage = [published?.coverageFrom, saved?.coverageFrom, current.at(-1)?.at, now]
+    .map(value => Date.parse(value)).filter(Number.isFinite);
+  const entries = new Map();
+  for (const event of [...(saved?.data || []), ...(published?.data || []), ...current]) {
+    if (Date.parse(event.at) >= cutoff) entries.set(event.id, event);
+  }
+  return { data: [...entries.values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    coverageFrom: new Date(Math.max(cutoff, Math.min(...coverage))).toISOString(), through: now };
 }

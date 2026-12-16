@@ -8,7 +8,7 @@ export const SERVER_FILES = [
   'src/core.js', 'src/chain.js', 'src/finney-live.js',
   'src/subnets/cadmind.js', 'src/subnets/nepher.js', 'src/subnets/attune.js', 'src/subnets/openroboto.js', 'src/subnets/thor.js',
   'src/subnets/swarm.js', 'src/subnets/unidroid.js', 'src/subnets/carbon.js',
-  'src/overview.js', 'src/details.js', 'src/routes.js',
+  'src/overview.js', 'src/details.js', 'src/history.js', 'src/routes.js',
 ];
 
 const root = new URL('../', import.meta.url);
