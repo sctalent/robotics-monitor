@@ -65,7 +65,7 @@ export const SUBNETS = [
     netuid: 116, slug: 'carbon', name: 'Carbon', short: 'Carbon', robotics: false,
     focus: 'Fast ML stand-ins for engineering physics simulations: King of the Hill per challenge board.',
     site: 'https://carbonphysics.ai/', competitionsUrl: 'https://dashboard.carbonphysics.ai/', github: 'carbonphysicsai',
-    details: [['boards', 'Boards']],
+    details: [['boards', 'Board tables']],
   },
 ];
 

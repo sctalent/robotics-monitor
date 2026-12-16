@@ -15,7 +15,7 @@ Site: https://sctalent.github.io/robotics-monitor/
   - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
-- **Subnet-specific extras** appear only on that subnet's page. OpenRoboto has **All seasons**, **Submissions** and **Payouts**, because its public API supports them.
+- **Subnet-specific extras** appear only on that subnet's page. Carbon opens a **Dashboard** with a board picker, scores to beat, leaderboards and crown changes. OpenRoboto has **All seasons**, **Submissions** and **Payouts**.
 
 ## Adding a subnet
 

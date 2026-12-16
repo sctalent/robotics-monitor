@@ -135,7 +135,7 @@ export function loadHistory(load, netuid, force) {
   load('history-' + netuid, '/api/subnet-history?netuid=' + netuid, force);
 }
 
-export function mountHistory(root, netuid) {
+export function mountHistory(root, netuid, competitionId = null) {
   const view = { metric: 'price', range: 'auto', competitionId: null, limit: 15 };
   root.innerHTML = '<section class="panel"><div class="panel-heading"><div><h2>Chain history</h2><p id="history-window"></p></div></div>' +
     '<div class="history-controls"><label id="history-competition-label" hidden>Competition<select id="history-competition"></select></label>' +
@@ -168,7 +168,7 @@ export function mountHistory(root, netuid) {
   function update() {
     const subnet = overviewOf(netuid);
     const now = Date.now();
-    const competition = selectedCompetition(subnet, view.competitionId, now);
+    const competition = selectedCompetition(subnet, competitionId?.() ?? view.competitionId, now);
     const historyKey = 'history-' + netuid;
     const feed = state.data[historyKey];
     const error = state.errors[historyKey];
@@ -181,7 +181,7 @@ export function mountHistory(root, netuid) {
 
     const select = $('competition');
     const choices = subnet?.competitions || [];
-    $('competition-label').hidden = choices.length === 0;
+    $('competition-label').hidden = Boolean(competitionId) || choices.length === 0;
     replaceIfChanged(select, choices.map(item => '<option value="' + escape(item.id) + '">' + escape(item.name) + '</option>').join(''));
     if (competition) select.value = String(competition.id);
     for (const button of $('ranges').querySelectorAll('button')) button.setAttribute('aria-pressed', String(button.dataset.historyRange === view.range));

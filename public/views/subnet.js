@@ -8,6 +8,7 @@ import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
+import { mountCarbonDashboard } from './carbon.js';
 import { chainSource, competitionBlock, minerPoolTaoPerDay, minerTaoPerDay } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
@@ -177,7 +178,7 @@ function exportCsv(netuid) {
 
 // ---- Competitions ----
 
-function competitionsBody(netuid) {
+function competitionsBody(netuid, showCompetitions = true) {
   const subnet = overviewOf(netuid);
   if (!subnet) return unavailable('overview', 'Loading competitions…');
   const chain = chainOf(netuid);
@@ -193,10 +194,10 @@ function competitionsBody(netuid) {
     row.burn ? badge('Burn UID') : keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>',
     [share(row.share)], [tao(gross == null ? null : gross * row.share)],
   ])) : empty(chain.uids == null ? 'Miner earnings are unavailable.' : 'No mining incentive recorded.');
-  return (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
+  const competitions = showCompetitions ? (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
     (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
-    (subnet.competitions.length ? subnet.competitions.map(item => competitionBlock({ ...item, champion: identify(item.champion), leaders: item.leaders?.map(identify) })).join('') : empty('This subnet lists no competitions right now.')) +
-    '<h3 class="split-heading">Top operators</h3><div class="table-note">Incentive shares combine funded mechanisms and are grouped by coldkey. ' +
+    (subnet.competitions.length ? subnet.competitions.map(item => competitionBlock({ ...item, champion: identify(item.champion), leaders: item.leaders?.map(identify) })).join('') : empty('This subnet lists no competitions right now.')) : '';
+  return competitions + '<h3 class="split-heading">Top operators</h3><div class="table-note">Incentive shares combine funded mechanisms and are grouped by coldkey. ' +
     'Daily projections value each incentive share at the current miner allocation and spot price. The burn UID row shows its allocation before withholding. ' +
     'The full list is under Miners & emissions.</div>' + operators + '<h3 class="split-heading">Sources</h3>' + sources;
 }
@@ -318,7 +319,9 @@ export const subnetView = {
     }
     if (route.section === 'github') load('github-' + meta.github, '/api/github?org=' + encodeURIComponent(meta.github), force);
     if (route.section === 'discord') load('discord', '/api/discord', force);
-    if (meta.details?.some(([id]) => id === route.section)) load('details-' + netuid, '/api/details?netuid=' + netuid, force);
+    if (isCarbonDashboard(route) || meta.details?.some(([id]) => id === route.section)) {
+      load('details-' + netuid, '/api/details?netuid=' + netuid, force);
+    }
     EXTRAS[netuid]?.load?.(load, route, force);
   },
   mount(root, route) {
@@ -332,13 +335,20 @@ export const subnetView = {
       link('https://github.com/' + meta.github, 'GitHub ↗', 'button') + link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></div>' +
       '<div class="table-note freshness" id="freshness"></div><div id="subnet-facts"></div>' +
       '<nav class="tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
-        (id === route.section ? ' aria-current="page"' : '') + '>' + escape(label) + '</a>').join('') + '</nav>' +
+        (id === route.section ? ' aria-current="page"' : '') + '>' +
+        escape(meta.netuid === 116 && id === 'competitions' ? 'Dashboard' : label) + '</a>').join('') + '</nav>' +
       '<section class="panel" id="section-body"></section>' +
       (route.section === 'competitions' ? '<div class="section-block" id="subnet-history" tabindex="-1" aria-label="Subnet history"></div>' : '');
     const body = root.querySelector('#section-body');
+    if (isCarbonDashboard(route)) {
+      route.updateCarbon = mountCarbonDashboard(body, id => {
+        route.carbonBoardId = id;
+        route.updateHistory?.();
+      });
+    }
     if (route.section === 'competitions') {
       const history = root.querySelector('#subnet-history');
-      route.updateHistory = mountHistory(history, meta.netuid);
+      route.updateHistory = mountHistory(history, meta.netuid, isCarbonDashboard(route) ? () => route.carbonBoardId : null);
       root.querySelector('[data-jump-history]').addEventListener('click', () => {
         history.focus({ preventScroll: true });
         history.scrollIntoView();
@@ -378,8 +388,13 @@ export const subnetView = {
     else if (route.section === 'github') body.innerHTML = githubBody(meta);
     else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);
     else {
-      body.innerHTML = competitionsBody(meta.netuid);
+      if (route.updateCarbon) route.updateCarbon(() => competitionsBody(meta.netuid, false));
+      else body.innerHTML = competitionsBody(meta.netuid);
       route.updateHistory?.();
     }
   },
 };
+
+function isCarbonDashboard(route) {
+  return route.netuid === 116 && route.section === 'competitions';
+}

@@ -67,13 +67,13 @@ async function readCarbonDetails() {
     const counts = launch.counts || {};
     const name = carbonName(board?.challenge || entry.challenge, entry.slug);
     rows.push({
-      board: name, hotkey: board?.incumbent?.hotkey || entry.incumbent || null, total: finite(board?.incumbent?.sections?.total),
+      id: entry.slug, board: name, hotkey: board?.incumbent?.hotkey || entry.incumbent || null, total: finite(board?.incumbent?.sections?.total),
       to_beat: finite(launch.to_beat), margin: finite(launch.margin), graded: finite(counts.graded), scored: finite(counts.scored),
       gate_failed: finite(counts.gate_failed), stability: launch.king_stability || '', crowned: launch.crowned_utc || null,
       state: board?.feed_state?.state || entry.state || '',
     });
     for (const change of launch.crown_changes || []) {
-      crowns.push({ board: name, hotkey: change.hotkey, total: finite(change.total), from: change.from_hotkey || '', epoch: finite(change.since_epoch) });
+      crowns.push({ id: entry.slug, board: name, hotkey: change.hotkey, total: finite(change.total), from: change.from_hotkey || '', epoch: finite(change.since_epoch) });
     }
   }
   return {
