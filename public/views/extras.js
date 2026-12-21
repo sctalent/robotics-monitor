@@ -171,14 +171,14 @@ const submissions = {
       available.length + ' of ' + selected.length + ' seasons loaded';
     body.querySelector('#submission-results').innerHTML = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. Private egocentric uploads are listed in ' +
       link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>' +
-      (visible.length ? table(['Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score'], 'Submitted'], visible.map(row => {
+      (visible.length ? table(['Submission time', 'Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey', 'Submission', 'Status', ['Score']], visible.map(row => {
         const task = row.taskId ? link('https://api.openroboto.ai/api/v1/submissions/' + encodeURIComponent(row.taskId), row.taskId.slice(0, 8) + '…', 'detail-link mono') : '';
         const model = row.model ? link('https://huggingface.co/' + row.model.split('/').map(encodeURIComponent).join('/'), row.model, 'detail-link') : '';
         const who = identityFor(80, row.hotkey);
-        return [escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey),
+        return [date(row.submittedAt), escape(row.season.label), row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey),
           (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
           (row.status ? badge(row.status, statusLabel(row.status)) : '—') + (row.rejection ? '<small class="detail-label submission-reason" title="' + escape(row.rejection) + '">' + escape(row.rejection) + '</small>' : ''),
-          [amt(row.score)], date(row.submittedAt || row.updatedAt)];
+          [amt(row.score)]];
       })) + pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length, start > 0, start + size < matches.length)
         : empty(ui.loading || available.length < selected.length ? 'Loading public submissions…' : search || status ? 'No submissions match these filters.' : 'No public submissions in this view.'));
   },

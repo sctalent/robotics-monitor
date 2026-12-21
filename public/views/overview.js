@@ -22,7 +22,7 @@ function subnetCard(subnet) {
       '<div><dt>Next step</dt><dd>' + (step ? escape(step.label) + ' ' + when(step.at) : 'None scheduled') + '</dd></div></dl>' +
       (others > 0 ? '<small class="subnet-more">+' + others + ' more listed</small>' : '')
       : '<p class="subnet-lead empty-lead">No competition listed.</p>') +
-    (latestNews ? '<div class="subnet-news" title="' + escape(latestNews.text) + '"><span>Team</span><em>' + escape(latestNews.text.replaceAll('*', '').split('\n').find(line => line.trim()) || '') + '</em><small>' + escape(relative(latestNews.at)) + '</small></div>' : '') +
+    (latestNews ? '<div class="subnet-news" title="' + escape(latestNews.text) + '"><span>Team</span><em>' + escape(latestNews.text.replaceAll('*', '').split('\n').find(line => line.trim()) || '') + '</em><small>' + escape(date(latestNews.at)) + '</small></div>' : '') +
     '<dl class="subnet-chain"><div><dt>Injected share</dt><dd>' + share(chain.emissionShare) + '</dd></div>' +
     '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
     '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
@@ -74,10 +74,10 @@ export function freshness() {
   if (!feed) return escape(state.errors.overview || 'Loading the latest snapshot…');
   const age = Date.now() - Date.parse(feed.checkedAt);
   const discord = state.data.discord;
-  return 'Snapshot ' + date(feed.checkedAt) + ' (' + escape(relative(feed.checkedAt)) + ') · ' +
+  return 'Snapshot ' + date(feed.checkedAt) + ' · ' +
     (STATIC ? 'The build refreshes it about every 5 minutes and GitHub about every 15 minutes.' : 'Read live by this server.') +
     (chainIsLive() ? ' Finney finalized block #' + chainOf(state.route.netuid ?? SUBNETS[0].netuid).block.toLocaleString('en') + '.' : ' Showing the latest available chain data.') +
-    (discord?.checkedAt ? ' Discord ' + escape(relative(discord.checkedAt)) + (discord.stale ? ' (delayed)' : '') + '.' : '') +
+    (discord?.checkedAt ? ' Discord ' + escape(date(discord.checkedAt)) + (discord.stale ? ' (delayed)' : '') + '.' : '') +
     (age > 30 * 60_000 ? ' <strong class="stale-text">This snapshot is over 30 minutes old.</strong>' : '');
 }
 

@@ -339,7 +339,7 @@ tbody tr:hover { background: #fbfaff; }
 .history-milestones li { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: baseline; gap: 1px 5px; font-size: 12px; }
 .history-milestones time { grid-column: 2; color: var(--muted); font-size: 11px; }
 .history-timeline { margin: 0; padding: 0; list-style: none; }
-.history-timeline li { position: relative; display: grid; grid-template-columns: 63px 12px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 10px 19px; border-bottom: 1px solid var(--border); font-size: 13px; }
+.history-timeline li { position: relative; display: grid; grid-template-columns: 105px 12px minmax(0, 1fr) auto; align-items: baseline; gap: 8px; padding: 10px 19px; border-bottom: 1px solid var(--border); font-size: 13px; }
 .history-timeline li:last-child { border-bottom: 0; }
 .history-timeline time { display: grid; gap: 1px; white-space: nowrap; }
 .history-timeline time small, .history-timeline p { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
@@ -378,7 +378,7 @@ tbody tr:hover { background: #fbfaff; }
 @media (max-width: 460px) {
   .breadcrumb > span { display: none; }
   .history-chart, .history-chart-head, .history-chart-note, .history-controls, .history-metrics { padding-inline: 12px; }
-  .history-timeline li { grid-template-columns: 53px 8px minmax(0, 1fr); padding-inline: 12px; }
+  .history-timeline li { grid-template-columns: 95px 8px minmax(0, 1fr); padding-inline: 12px; }
   .history-timeline li > .badge { grid-column: 3; justify-self: start; }
   .history-chart-dates :nth-child(2) { visibility: hidden; }
 }

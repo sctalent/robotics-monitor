@@ -5,7 +5,7 @@ import { subnetByNetuid, tabsOf } from '../lib/subnets.js';
 import { matchIdentity, roleOf } from '../lib/roles.js';
 import { chainIsLive, chainOf, graphOf, note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
-  amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, relative, share,
+  amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
 import { mountCarbonDashboard } from './carbon.js';
@@ -253,7 +253,7 @@ function githubBody(meta) {
       (repo.watched ? '' : ' (quiet)') + '</option>').join('') + '</select></label><div class="switcher">' + switcher(GIT_KINDS, ui.kind, 'git-kind') + '</div></div>' +
     '<div class="table-note">' + repos.length + ' public repositories · commits and releases from the ' + repos.filter(repo => repo.watched).length +
     ' most recently active (pushed in the last ' + (feed.activeDays || 30) + ' days, and always the three latest) · issues and pull requests across the organisation · checked ' +
-    escape(relative(feed.checkedAt)) + '.' + (feed.incomplete ? ' Some repositories could not be read this time.' : '') + '</div>' + codeChanges(feed) + list +
+    escape(date(feed.checkedAt)) + '.' + (feed.incomplete ? ' Some repositories could not be read this time.' : '') + '</div>' + codeChanges(feed) + list +
     (rows.length > size ? pager('git-page', (start + 1) + '–' + Math.min(rows.length, start + size) + ' of ' + rows.length, start > 0, start + size < rows.length) : '');
 }
 
@@ -272,7 +272,7 @@ function discordBody(netuid) {
     (entry.channel ? link(entry.channel.url, 'Open #' + entry.channel.name + ' ↗', 'button push-right') : '') + '</div>' +
     '<div class="table-note">Posts by members with the Owner or Subnet role in the subnet’s channel and its threads, last ' + (stats?.windowDays || 30) + ' days. ' +
     'Important means a top-level post with several action words (release, deadline, season, scoring…); those are also sent as alerts.' +
-    (stats ? ' Channel: ' + number.format(stats.messages24h) + ' messages in 24 h' + (stats.lastMessageAt ? ', last ' + escape(relative(stats.lastMessageAt)) : '') + ', ' + stats.teamMembers + ' team members posting.' : '') + '</div>' +
+    (stats ? ' Channel: ' + number.format(stats.messages24h) + ' messages in 24 h' + (stats.lastMessageAt ? ', last ' + escape(date(stats.lastMessageAt)) : '') + ', ' + stats.teamMembers + ' team members posting.' : '') + '</div>' +
     (posts.length ? '<ul class="post-list">' + posts.map(post => '<li class="' + (post.important ? 'important' : '') + '"><div class="post-head"><strong>' + escape(post.author) + '</strong>' +
       (post.role ? badge(post.role) : '') + (post.important ? badge('Important') : '') + (post.thread ? '<span class="post-thread">in ' + escape(post.thread) + '</span>' : post.reply ? '<span class="post-thread">reply</span>' : '') +
       '<span class="post-time">' + when(post.at) + '</span></div><p class="post-text" title="' + escape(post.text) + '">' + escape(post.text) + '</p>' +
@@ -302,7 +302,7 @@ function header(meta) {
     '<div class="detail-facts five">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>' +
     '<div class="table-note">Configured alpha distribution · ' + escape(allocations) + '</div>' +
     '<div class="table-note chain-source">' + (live ? '<span class="live-dot"></span>' : '') + escape(chainSource(chain)) +
-    (chain.capturedAt ? ' · metagraph from ' + escape(relative(chain.capturedAt)) : '') + ' · price changes compare the finalized block with the same block a day and a week earlier.</div>';
+    (chain.capturedAt ? ' · metagraph from ' + escape(date(chain.capturedAt)) : '') + ' · price changes compare the finalized block with the same block a day and a week earlier.</div>';
 }
 
 export const subnetView = {

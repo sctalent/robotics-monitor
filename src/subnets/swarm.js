@@ -75,8 +75,8 @@ async function readSwarmDetails() {
   }
   return {
     submissions: [{ type: 'table', title: 'Submissions', note: 'Every model in the active families, ranked by benchmark score. Models are re-evaluated weekly.', search: true,
-      columns: [['family', 'Family', 'text'], ['rank', 'Rank', 'number'], ['model', 'Model', 'number'], ['status', 'Status', 'badge'], ['score', 'Score', 'score'],
-        ['submitted', 'Submitted', 'date'], ['evaluated', 'Evaluated', 'date'], ['champion', 'Champion since', 'date'], ['reeval', 'Next re-evaluation', 'date'],
+      columns: [['submitted', 'Submission time', 'timestamp'], ['family', 'Family', 'text'], ['rank', 'Rank', 'number'], ['model', 'Model', 'number'], ['status', 'Status', 'badge'], ['score', 'Score', 'score'],
+        ['evaluated', 'Evaluated', 'date'], ['champion', 'Champion since', 'date'], ['reeval', 'Next re-evaluation', 'date'],
         ['released', 'Released', 'badge'], ['repo', 'Repository', 'link']],
       rows: submissions }],
     kings: [{ type: 'table', title: 'Kings', note: 'The King of the Hill window: the current king and recent ones, with their share of the family’s weight. Dethroned kings keep a decaying share.',

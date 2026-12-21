@@ -19,8 +19,7 @@ function cell(kind, value) {
     case 'pct': return Number.isFinite(value) ? (value * 100).toFixed(1) + '%' : escape(value);
     case 'tao': return Number.isFinite(value) ? value + ' τ' : escape(value);
     case 'number': return Number.isFinite(value) ? number.format(value) : escape(value);
-    case 'date': return '<span class="nowrap" title="' + escape(relative(value)) + '">' + escape(date(value)) + '</span>';
-    case 'timestamp': return '<time class="nowrap" datetime="' + escape(value) + '" title="' + escape(relative(value)) + '">' + escape(timestamp(value)) + '</time>';
+    case 'date': case 'timestamp': return '<time class="nowrap" datetime="' + escape(value) + '" title="' + escape(relative(value)) + '">' + escape(timestamp(value)) + '</time>';
     case 'badge': return badge(value);
     case 'link': return value.href ? link(value.href, value.text || value.href, 'detail-link') : escape(value.text || '');
     case 'mono': return '<span class="mono clip" title="' + escape(value) + '">' + escape(value) + '</span>';
@@ -54,8 +53,8 @@ function sectionHtml(section, index) {
   const heading = '<h3 class="split-heading">' + escape(section.title) + (section.type === 'table' ? ' <span class="count">' + section.rows.length + '</span>' : '') + '</h3>' +
     (section.note ? '<div class="table-note">' + escape(section.note) + '</div>' : '');
   if (section.type === 'facts') {
-    return heading + (section.items.length ? '<div class="detail-facts inline">' + section.items.map(([label, value, sub]) =>
-      '<div><span>' + escape(label) + '</span><strong>' + escape(value) + '</strong><small>' + escape(sub || '') + '</small></div>').join('') + '</div>' : empty('Nothing published.'));
+    return heading + (section.items.length ? '<div class="detail-facts inline">' + section.items.map(([label, value, sub, kind]) =>
+      '<div><span>' + escape(label) + '</span><strong>' + escape(kind === 'timestamp' ? date(value) : value) + '</strong><small>' + escape(sub || '') + '</small></div>').join('') + '</div>' : empty('Nothing published.'));
   }
   const search = section.search && section.rows.length > 10 ? '<div class="table-controls"><label class="search"><input type="search" data-detail-search="' + index +
     '" value="' + escape(view.tables[index]?.q || '') + '" placeholder="Search UID, key, name or status" aria-label="Search ' + escape(section.title) + '"></label></div>' : '';
@@ -102,7 +101,7 @@ export function renderDetails(body, netuid, tab) {
     return;
   }
   body.dataset.detail = id;
-  body.innerHTML = note(key) + '<div class="table-note">Snapshot ' + escape(relative(feed.checkedAt)) +
+  body.innerHTML = note(key) + '<div class="table-note">Snapshot ' + escape(date(feed.checkedAt)) +
     '. UIDs, roles and coldkeys are matched by hotkey (or UID where the source gives no hotkey) and update with the subnet metagraph.</div>' +
     body.sections.map(sectionHtml).join('');
 }

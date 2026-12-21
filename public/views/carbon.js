@@ -1,6 +1,6 @@
 // Carbon's King of the Hill dashboard uses the existing competition and board snapshots.
 import { note, overviewOf, state, unavailable } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, link, number, relative, score, table } from '../lib/ui.js';
+import { badge, date, empty, escape, keyCell, link, number, score, table } from '../lib/ui.js';
 
 const NETUID = 116;
 const DETAILS = 'details-' + NETUID;
@@ -91,7 +91,7 @@ export function mountCarbonDashboard(body, onBoardChange) {
     select.disabled = !board;
     if (board) select.value = board.id;
     summary.textContent = ['King of the Hill', boards.length ? boards.length + (boards.length === 1 ? ' board' : ' boards') : '',
-      feed?.checkedAt ? 'Updated ' + relative(feed.checkedAt) : ''].filter(Boolean).join(' · ');
+      feed?.checkedAt ? 'Updated ' + date(feed.checkedAt) : ''].filter(Boolean).join(' · ');
     notice.innerHTML = note(DETAILS) || (board && problem ? '<div class="notice">' + escape(problem) + '</div>' : '') ||
       (subnet?.staleCompetitions ? '<div class="notice">Competition data is delayed. Showing the last available boards.</div>' : '');
     content.innerHTML = board ? boardDetail(board, crowns.filter(row => row.id != null ? String(row.id) === board.id : row.board === board.name)) :

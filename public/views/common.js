@@ -95,6 +95,7 @@ export function competitionBlock(competition) {
     keyCell(row.hotkey), keyCell(row.coldkey), [score(row.score)], escape(row.detail || ''),
   ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
   const champion = competition.champion;
+  const since = /^\d{4}-\d{2}-\d{2}T/.test(champion?.since || '') ? date(champion.since) : champion?.since;
   // Sources often keep the status "active" through every stage, so it is shown only when it says something else.
   const status = competition.status && competition.status !== competition.stage && competition.status !== 'active';
   return '<h3 class="split-heading">' + link(competition.url, competition.name) + ' ' + (competition.stage ? badge(competition.stage) : '') +
@@ -102,7 +103,7 @@ export function competitionBlock(competition) {
     '<div class="table-note">' + escape([competition.kind, competition.entries != null ? competition.entries + ' entries' : null].filter(Boolean).join(' · ')) +
     (competition.note ? '<br>' + escape(competition.note) : '') + '</div>' +
     (champion ? '<div class="champion-line"><strong>Champion ' + who(champion) + '</strong>' + roleBadge(champion.role) +
-      '<span>score ' + score(champion.score) + '</span>' + (champion.since ? '<span>since ' + escape(champion.since) + '</span>' : '') +
+      '<span>score ' + score(champion.score) + '</span>' + (since ? '<span>since ' + escape(since) + '</span>' : '') +
       '<span class="champion-key">hotkey ' + keyCell(champion.hotkey) + '</span><span class="champion-key">coldkey ' + keyCell(champion.coldkey) + '</span></div>' : '') +
     timeline + leaders;
 }

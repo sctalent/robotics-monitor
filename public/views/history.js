@@ -1,12 +1,13 @@
 import { historySeries, historyWindow, inWindow, openingAt, seriesSegments } from '../lib/history.js';
 import { overviewOf, state } from '../lib/store.js';
-import { badge, empty, escape, link, number, spotFormat, switcher, table, tao } from '../lib/ui.js';
+import { badge, empty, escape, link, number, spotFormat, switcher, table, tao, timestamp } from '../lib/ui.js';
 import { isOpen, leadCompetition } from './common.js';
 
 const DAY = 86_400_000;
 const shortDate = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short' });
 const shortTime = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const utcTimestamp = at => shortDate.format(at) + ' ' + shortTime.format(at) + ' UTC';
+const localDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+const localTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 const token = value => Number.isFinite(value) ? spotFormat.format(value) + ' τ' : '—';
 const count = value => Number.isFinite(value) ? number.format(value) : '—';
 const alpha = value => Number.isFinite(value) ? tao(value).replace(' τ', ' α') : '—';
@@ -103,21 +104,21 @@ function milestoneStrip(milestones) {
   if (!milestones.length) return '';
   return '<ol class="history-milestones" aria-label="Published milestones">' + milestones.slice().sort((a, b) => a.at - b.at).map(item =>
     '<li><span class="history-timeline-mark scheduled" aria-hidden="true"></span><strong>' + escape(item.label) +
-    '</strong><time datetime="' + new Date(item.at).toISOString() + '">' + escape(utcTimestamp(item.at)) + '</time></li>').join('') + '</ol>';
+    '</strong><time datetime="' + new Date(item.at).toISOString() + '">' + escape(timestamp(item.at)) + '</time></li>').join('') + '</ol>';
 }
 
 function timeline(milestones, events, feed, recent, window, limit, error) {
   const coverage = Date.parse(feed?.coverageFrom || recent?.data?.at(-1)?.at);
   const through = Date.parse(feed?.through || recent?.checkedAt);
-  const coverageNote = Number.isFinite(coverage) && coverage > window.start ? 'Events before ' + shortDate.format(coverage) + ' UTC may be missing.' : '';
-  const delay = Number.isFinite(through) && window.end - through > 30 * 60_000 ? 'Last event scan ' + utcTimestamp(through) + '.' : '';
+  const coverageNote = Number.isFinite(coverage) && coverage > window.start ? 'Events before ' + timestamp(coverage) + ' may be missing.' : '';
+  const delay = Number.isFinite(through) && window.end - through > 30 * 60_000 ? 'Last event scan ' + timestamp(through) + '.' : '';
   const items = events.slice().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const note = [coverageNote, delay].filter(Boolean).join(' ');
   return milestoneStrip(milestones) + (note ? '<div class="table-note">' + escape(note) + '</div>' : '') +
     (items.length ? '<ol class="history-timeline">' + items.slice(0, limit).map(item => {
       const at = Date.parse(item.at);
-      return '<li><time datetime="' + new Date(at).toISOString() + '"><strong>' + escape(shortDate.format(at)) +
-        '</strong><small>' + escape(shortTime.format(at)) + ' UTC</small></time><span class="history-timeline-mark" aria-hidden="true"></span><div>' +
+      return '<li><time datetime="' + new Date(at).toISOString() + '"><strong>' + escape(localDate.format(at)) +
+        '</strong><small>' + escape(localTime.format(at)) + '</small></time><span class="history-timeline-mark" aria-hidden="true"></span><div>' +
         (item.url ? link(item.url, item.title, 'detail-link') : '<strong>' + escape(item.title) + '</strong>') +
         (item.detail ? '<p>' + escape(item.detail) + '</p>' : '') + '</div>' + badge(item.kind) + '</li>';
     }).join('') + '</ol>' : empty(feed || recent ? 'No recorded events in this window.' : error || 'Loading recorded events…')) +
@@ -190,8 +191,8 @@ export function mountHistory(root, netuid, competitionId = null) {
     const fallback = view.range === 'auto' && !window.round;
     const opening = openingAt(competition);
     $('window').textContent = (window.round ? 'Since the published opening' : view.range === '30' ? 'Last 30 days' : 'Last 7 days') +
-      ' · ' + shortDate.format(window.start) + '–' + shortDate.format(window.end) + ' UTC' +
-      (fallback && competition ? (opening > now ? ' · Opens ' + shortDate.format(opening) + ' UTC' : ' · Opening date unavailable') : '');
+      ' · ' + timestamp(window.start) + '–' + timestamp(window.end) +
+      (fallback && competition ? (opening > now ? ' · Opens ' + timestamp(opening) : ' · Opening date unavailable') : '');
     const milestones = (competition?.schedule || []).map(step => ({ ...step, at: Date.parse(step.at) }))
       .filter(step => inWindow(step.at, window));
     const chart = $('chart');

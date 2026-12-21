@@ -116,8 +116,8 @@ async function readAttuneDetails() {
   const weights = await upstream(VECTOR + '/v1/weights', 'Attune').then(result => result.data, () => null);
   return {
     submissions: [{ type: 'table', title: 'Submissions', note: 'Every Expert submission: phase 1 is the scored run, phase 2 the repeat check; final is the score that ranks.', search: true,
-      columns: [['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['status', 'Status', 'badge'], ['phase1', 'Phase 1', 'score'], ['phase2', 'Phase 2', 'text'],
-        ['final', 'Final', 'score'], ['rankAt', 'Ranked in round', 'number'], ['committed', 'Committed', 'date'], ['reason', 'Reason', 'text'], ['image', 'Image', 'mono']],
+      columns: [['committed', 'Submission time', 'timestamp'], ['leaf', 'Competition', 'text'], ['round', 'Round', 'number'], ['status', 'Status', 'badge'], ['phase1', 'Phase 1', 'score'], ['phase2', 'Phase 2', 'text'],
+        ['final', 'Final', 'score'], ['rankAt', 'Ranked in round', 'number'], ['reason', 'Reason', 'text'], ['image', 'Image', 'mono']],
       rows: submissions }],
     rounds: [
       { type: 'facts', title: 'Current state', items: facts },
@@ -132,7 +132,7 @@ async function readAttuneDetails() {
     ],
     weights: weights ? [
       { type: 'facts', title: 'Published weights', note: 'The weights Attune’s validator publishes, signed, for the current round.',
-        items: [['Round', String(weights.round ?? '—'), weights.at ? 'published ' + weights.at.replace('T', ' ').slice(0, 16) + ' UTC' : ''],
+        items: [['Round', String(weights.round ?? '—'), ''], ['Published', weights.at, '', 'timestamp'],
           ['King UID', String(weights.king_uid ?? '—'), ''], ['Emission share', weights.emission_share != null ? Math.round(weights.emission_share * 100) + '%' : '—', weights.basis || ''],
           ['Mode', String(weights.mode || '—'), weights.format || '']] },
       { type: 'table', title: 'Weights by UID', columns: [['share', 'Weight', 'pct']],
