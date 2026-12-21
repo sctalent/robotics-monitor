@@ -76,9 +76,10 @@ async function readUnidroidDetails() {
     }
   }
   return {
-    submissions: [{ type: 'table', title: 'Submissions', note: 'Every submission to Unidroid’s challenges, with its state and, once scored, its rank.', search: true,
-      columns: [['challenge', 'Challenge', 'text'], ['id', 'ID', 'number'], ['name', 'Miner name', 'text'], ['state', 'State', 'badge'], ['phase', 'Phase', 'badge'],
-        ['rank', 'Rank', 'number'], ['score', 'Score', 'score'], ['model', 'Model', 'link'], ['commit', 'Commit', 'mono'], ['submitted', 'Submitted', 'date'], ['detail', 'Detail', 'text']],
+    submissions: [{ type: 'table', title: 'Submissions', note: 'Every submission to Unidroid’s challenges, with its state and, once scored, its rank. Submission times use your local time zone.', search: true,
+      columns: [['id', 'ID', 'number'], ['submitted', 'Submission time', 'timestamp'], ['name', 'Miner name', 'text'], ...IDENTITY,
+        ['challenge', 'Challenge', 'text'], ['state', 'State', 'badge'], ['phase', 'Phase', 'badge'],
+        ['rank', 'Rank', 'number'], ['score', 'Score', 'score'], ['model', 'Model', 'link'], ['commit', 'Commit', 'mono'], ['detail', 'Detail', 'text']],
       rows: submissions }],
     validators: [{ type: 'table', title: 'Validators', note: 'Validators scoring each challenge, with their stake share and results so far.',
       columns: [['challenge', 'Challenge', 'text'], ['name', 'Name', 'text'], ['stake', 'Stake share', 'pct'], ['counts', 'Counts for score', 'badge'],

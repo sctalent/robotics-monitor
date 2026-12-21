@@ -1,7 +1,7 @@
 // Subnet detail tabs: each adapter's read<Name>Details() returns { <tab id>: [section, …] }, with sections of these shapes:
 //   { type: 'facts', title, note, items: [[label, value, sub]] }
 //   { type: 'table', title, note, columns: [[key, label, kind]], rows: [{ … }], search: true }
-// Column kinds tell the page how to show a value: text, mono, number, score, pct, tao, date, badge, link ({ href, text }),
+// Column kinds tell the page how to show a value: text, mono, number, score, pct, tao, date, timestamp, badge, link ({ href, text }),
 // and the identity kinds uid, role, hotkey, coldkey. Rows that carry a hotkey or UID get the current UID, coldkey and role here.
 const DETAIL_READERS = {
   42: () => readCadmindDetails(), 49: () => readNepherDetails(), 58: () => readAttuneDetails(),

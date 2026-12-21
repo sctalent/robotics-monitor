@@ -38,6 +38,7 @@ const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 6, min
 export const spotFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 9, minimumFractionDigits: 6 });
 const percentFormat = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 3 });
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const timestampFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 export const quoteDateFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 
 export const amt = value => typeof value === 'number' && Number.isFinite(value) ? amountFormat.format(value) : '—';
@@ -48,6 +49,7 @@ export const tao = value => Number.isFinite(value) ? (value >= 100 ? number.form
 export const score = value => Number.isFinite(value) ? value.toFixed(4) : '—';
 export const toAlpha = value => value == null ? null : Number(value) / 1e9;
 export const date = value => value && Number.isFinite(new Date(value).getTime()) ? dateFormat.format(new Date(value)) : '—';
+export const timestamp = value => value && Number.isFinite(new Date(value).getTime()) ? timestampFormat.format(new Date(value)) : '—';
 export const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.slice(-6) : value;
 export const empty = text => '<div class="empty">' + escape(text) + '</div>';
 

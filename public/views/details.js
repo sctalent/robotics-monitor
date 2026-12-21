@@ -2,7 +2,7 @@
 // as sections (facts or tables with typed columns), so every subnet's extra tabs use this one renderer.
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, note, state, unavailable } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, link, number, relative } from '../lib/ui.js';
+import { badge, date, empty, escape, keyCell, link, number, relative, timestamp } from '../lib/ui.js';
 import { roleBadge } from './common.js';
 
 const PAGE = 25;
@@ -20,6 +20,7 @@ function cell(kind, value) {
     case 'tao': return Number.isFinite(value) ? value + ' τ' : escape(value);
     case 'number': return Number.isFinite(value) ? number.format(value) : escape(value);
     case 'date': return '<span class="nowrap" title="' + escape(relative(value)) + '">' + escape(date(value)) + '</span>';
+    case 'timestamp': return '<time class="nowrap" datetime="' + escape(value) + '" title="' + escape(relative(value)) + '">' + escape(timestamp(value)) + '</time>';
     case 'badge': return badge(value);
     case 'link': return value.href ? link(value.href, value.text || value.href, 'detail-link') : escape(value.text || '');
     case 'mono': return '<span class="mono clip" title="' + escape(value) + '">' + escape(value) + '</span>';
