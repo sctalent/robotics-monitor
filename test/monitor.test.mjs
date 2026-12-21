@@ -135,7 +135,7 @@ test('price fallback retries only failed quotes at their original blocks', async
   assert.deepEqual(calls.map(batch => batch.length), [SUBNETS.length, 1, SUBNETS.length * 2, 1]);
   assert.deepEqual(calls[1], [calls[0][0]]);
   assert.deepEqual(calls[3], [calls[2][0]]);
-  const chain = feed.data.subnets.find(subnet => subnet.netuid === 42).chain;
+  const chain = feed.data.subnets.find(subnet => subnet.netuid === SUBNETS[0].netuid).chain;
   assert.deepEqual([chain.priceBlock, chain.price, chain.priceDayAgo, chain.priceWeekAgo], [height, 2, 2, 1]);
   assert.equal(chain.earningMiners, null);
 });

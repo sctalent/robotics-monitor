@@ -24,7 +24,7 @@ function apiRoute(url) {
     case '/api/details': return known && subnetByNetuid(netuid).details ? [300, () => readDetails(netuid)] : null;
     case '/api/github': {
       const org = SUBNETS.find(subnet => subnet.github === params.get('org'))?.github;
-      return org ? [600, () => readOrg(org)] : null;
+      return org ? [600, () => readOrg(org, SUBNETS.find(subnet => subnet.github === org)?.githubPrefix)] : null;
     }
     case '/api/sn80/tracks': return [300, readOpenRobotoTracks];
     case '/api/sn80/weights': return [300, readOpenRobotoWeights];

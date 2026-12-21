@@ -1,7 +1,7 @@
 // One snapshot of every robotics subnet: competitions from its adapter, plus chain state and source health.
 // It also lists subnets the Metagraphed registry tags as robotics that this monitor does not follow yet.
-const COMPETITION_READERS = { 49: readNepher, 58: readAttune, 80: readOpenRoboto, 112: readThor, 116: readCarbon, 124: readSwarm, 131: readUnidroid };
-const COMPETITION_SOURCES = { 49: 'Nepher tournaments', 58: 'Attune Vector', 80: 'OpenRoboto seasons', 112: 'THOR revenue',
+const COMPETITION_READERS = { 1: readApex, 49: readNepher, 58: readAttune, 80: readOpenRoboto, 112: readThor, 116: readCarbon, 124: readSwarm, 131: readUnidroid };
+const COMPETITION_SOURCES = { 1: 'Apex competitions', 49: 'Nepher tournaments', 58: 'Attune Vector', 80: 'OpenRoboto seasons', 112: 'THOR revenue',
   116: 'Carbon boards', 124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
 const NO_COMPETITIONS = {
   42: 'CADmind publishes no competition or leaderboard data. Chain, miners, GitHub and announcements are tracked.',

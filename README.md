@@ -1,6 +1,6 @@
 # Robotics Subnets Monitor
 
-A monitor for the Bittensor robotics subnets: **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. That is every subnet the Metagraphed registry tags as robotics; when it tags a new one, the monitor raises an alert so it can be added.
+A monitor for the Bittensor robotics subnets: **Apex (SN1)**, **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. This includes every subnet the Metagraphed registry tags as robotics, plus Apex’s robotics competitions; when the registry tags a new one, the monitor raises an alert so it can be added.
 
 It also watches four subnets that are not robotics: **Score (SN44)**, camera computer vision on edge Jetson units; **coldev (SN72)**, a software-development subnet in the slot that was StreetVision; **Sentinel (SN78)**, confidential MCP servers for AI agents in the slot that was Loosh AI, then Vocence and UMI; and **Carbon (SN116)**, fast stand-ins for engineering physics simulations. They have the same pages and alerts and are marked "Not robotics" on the overview. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
 
@@ -15,7 +15,7 @@ Site: https://sctalent.github.io/robotics-monitor/
   - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
-- **Subnet-specific extras** appear only on that subnet's page. Carbon opens a **Dashboard** with a board picker, scores to beat, leaderboards and crown changes. OpenRoboto has **All seasons**, **Submissions** and **Payouts**.
+- **Subnet-specific extras** appear only on that subnet's page. Carbon opens a **Dashboard** with a board picker, scores to beat, leaderboards and crown changes. Apex has **Submissions**, **Leader history** and **Completed competitions**. Its submissions and current-round standings show exact local submission times. OpenRoboto has **All seasons**, **Submissions** and **Payouts**.
 
 ## Adding a subnet
 
@@ -48,6 +48,7 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 
 | Subnet | Competitions |
 |---|---|
+| SN1 Apex | `apex.macrocosmos.ai/api/mainnet/dashboard/competitions`: paginated live registry, current-round standings, submissions and leading results. Active and upcoming contests appear on the competition page; ended/stale contests are archived. UTC timestamps without offsets are normalized before local display. |
 | SN42 CADmind | No competition data is published; chain, miners, GitHub and announcements are tracked. |
 | SN49 Nepher | `api.nepher.ai/tournament/api/v1/tournaments/active/list`. The live leaderboard needs an account; winners appear once decided. |
 | SN58 Attune | `vector.robotensor.ai/v1/skills` and each skill's Expert (King of the Hill) and Contribution rounds |
@@ -70,7 +71,9 @@ An open page subscribes to Finney finalized blocks. At each new head it reads em
 | Per day | Last epoch × 7200 ÷ current subnet tempo in blocks |
 | Validators | The Validator badge follows the current permit. Miner indicates funded incentive, Burn an owner-associated UID whose miner incentive is withheld, and Owner the registered owner hotkey. A UID without a permit can receive dividends. Registered identifies remaining UIDs. The header counts permit holders with positive dividends. |
 
-GitHub uses the Actions token. GitHub refreshes every 15 minutes (about 20 requests per organisation), which keeps eleven organisations inside the token's 1,000 requests an hour.
+Apex’s GitHub feed follows only `apex*` repositories within `macrocosm-os`, including competition environments, to keep other Macrocosmos projects out of its alerts.
+
+GitHub uses the Actions token. GitHub refreshes every 15 minutes (about 20 requests per organisation), which keeps twelve organisations inside the token's 1,000 requests an hour.
 
 ## Updates and alerts
 
@@ -95,6 +98,7 @@ Each adapter gives every competition a `rules` map (`rulesOf()` in `src/core.js`
 
 | Subnet | Compared |
 |---|---|
+| SN1 Apex | Competition package, current specification version, score scale and direction, incentive weight and submission fee. Round numbers and changing scores are not rules. |
 | SN49 Nepher | Task name and version, task and evaluator repositories, tournament type, reward split |
 | SN58 Attune | Scenes, phase 2 scenes and checks, wall time, margin, rank shares, fee, registries, round length and mode |
 | SN80 OpenRoboto | Everything in the season's `params` (task runtime, robot, scene, control and execution profile versions and digests, fees), the benchmark, base model and revision, manifest digest. Panel team assignments are left out. |

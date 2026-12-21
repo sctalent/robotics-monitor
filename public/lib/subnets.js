@@ -3,6 +3,12 @@
 // and an adapter in src/subnets/.
 export const SUBNETS = [
   {
+    netuid: 1, slug: 'apex', name: 'Apex', short: 'Apex',
+    focus: 'Robot assembly and humanoid control in simulation, alongside software and model optimization competitions.',
+    site: 'https://apex.macrocosmos.ai/', competitionsUrl: 'https://apex.macrocosmos.ai/', github: 'macrocosm-os', githubPrefix: 'apex',
+    details: [['submissions', 'Submissions'], ['leaders', 'Leader history'], ['archive', 'Completed competitions']],
+  },
+  {
     netuid: 42, slug: 'cadmind', name: 'CADmind', short: 'CADmind',
     focus: 'Functional CAD designs from natural-language prompts, from parts and enclosures to drones and robots.',
     site: 'https://cadmind.ai/', competitionsUrl: 'https://cadmind.ai/', github: 'cadmindai',

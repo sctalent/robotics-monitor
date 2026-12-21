@@ -59,8 +59,8 @@ export function createGitHubReader(github) {
     }
   }
 
-  async function readOrg(org) {
-    const repos = await listRepos(org);
+  async function readOrg(org, prefix = '') {
+    const repos = (await listRepos(org)).filter(repo => !prefix || repo.name.startsWith(prefix));
     const cutoff = Date.now() - ACTIVE_DAYS * 86400_000;
     // Recently pushed repositories, and always the three latest so a quiet organisation still shows its history.
     const active = repos.filter(repo => !repo.archived && !repo.fork)
@@ -80,8 +80,9 @@ export function createGitHubReader(github) {
           ...releases.data.filter(row => !row.draft).map(row => releaseRow(org, repo.name, row)),
         ];
       })),
-      github('/search/issues?' + new URLSearchParams({ q: 'org:' + org + ' is:public', sort: 'updated', order: 'desc', per_page: '30' }))
-        .then(result => ({ rows: result.data.items.map(row => issueRow(org, row)) }), error => ({ error })),
+      github('/search/issues?' + new URLSearchParams({ q: (prefix && repos.length ? repos.map(repo => 'repo:' + org + '/' + repo.name).join(' ') : 'org:' + org) + ' is:public', sort: 'updated', order: 'desc', per_page: '30' }))
+        .then(result => ({ rows: result.data.items.map(row => issueRow(org, row))
+          .filter(row => !prefix || repos.some(repo => repo.name === row.repo)) }), error => ({ error })),
     ]);
     const data = [...histories.flatMap(result => result.status === 'fulfilled' ? result.value : []), ...(search.rows || [])]
       .filter(row => row.date).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));

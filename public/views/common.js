@@ -1,7 +1,7 @@
 // Pieces shared by the overview, the events page and the subnet pages.
 import { matchIdentity } from '../lib/roles.js';
 import { chainIsLive, chainOf, graphOf } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, link, relative, score, short, table, when } from '../lib/ui.js';
+import { badge, date, empty, escape, keyCell, link, relative, score, short, table, timestamp, when } from '../lib/ui.js';
 
 // The miners' cut of a day's alpha in TAO at the spot price: all of it, or what is left after the burn.
 export function minerPoolTaoPerDay(chain) {
@@ -90,9 +90,11 @@ export function competitionBlock(competition) {
     ? '<details class="schedule-details"><summary>Ended ' + date(schedule.at(-1).at) + ' · ' + escape(relative(schedule.at(-1).at)) +
       ' · show timeline</summary><ul class="schedule-list">' + steps + '</ul></details>'
     : '<ul class="schedule-list">' + steps + '</ul>';
-  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Role', 'Hotkey', 'Coldkey', ['Score'], 'Detail'], competition.leaders.map(row => [
+  const submissionTimes = competition.leaders?.some(row => row.submittedAt);
+  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Role', 'Hotkey', 'Coldkey', ['Score'], ...(submissionTimes ? ['Submission time'] : []), 'Detail'], competition.leaders.map(row => [
     row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', roleBadge(row.role),
-    keyCell(row.hotkey), keyCell(row.coldkey), [score(row.score)], escape(row.detail || ''),
+    keyCell(row.hotkey), keyCell(row.coldkey), [score(row.score)],
+    ...(submissionTimes ? [row.submittedAt ? '<time class="nowrap" datetime="' + escape(row.submittedAt) + '">' + escape(timestamp(row.submittedAt)) + '</time>' : '—'] : []), escape(row.detail || ''),
   ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
   const champion = competition.champion;
   const since = /^\d{4}-\d{2}-\d{2}T/.test(champion?.since || '') ? date(champion.since) : champion?.since;

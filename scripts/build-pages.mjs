@@ -79,7 +79,7 @@ const [overview, weights, github, discord, details] = await Promise.all([
   route('/api/sn80/weights').catch(error => stale(previous.weights, error)),
   Promise.all(SUBNETS.map(async subnet => {
     const before = previous.github?.[subnet.github];
-    // GitHub refreshes every third run to keep eleven organisations inside the token's hourly budget.
+    // GitHub refreshes every third run to keep twelve organisations inside the token's hourly budget.
     if (before && !before.stale && Date.now() - Date.parse(before.checkedAt) < GITHUB_REFRESH_MS) return [subnet.github, before];
     return [subnet.github, await route('/api/github?org=' + encodeURIComponent(subnet.github)).catch(error => stale(before, error))];
   })).then(Object.fromEntries),

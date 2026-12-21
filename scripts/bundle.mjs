@@ -7,7 +7,7 @@ export const SERVER_FILES = [
   'public/lib/subnets.js', 'public/lib/roles.js', 'public/lib/github.js',
   'src/core.js', 'src/chain.js', 'src/finney-live.js',
   'src/subnets/cadmind.js', 'src/subnets/nepher.js', 'src/subnets/attune.js', 'src/subnets/openroboto.js', 'src/subnets/thor.js',
-  'src/subnets/swarm.js', 'src/subnets/unidroid.js', 'src/subnets/carbon.js',
+  'src/subnets/swarm.js', 'src/subnets/unidroid.js', 'src/subnets/carbon.js', 'src/subnets/apex.js',
   'src/overview.js', 'src/details.js', 'src/history.js', 'src/routes.js',
 ];
 
