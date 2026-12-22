@@ -40,8 +40,10 @@ export async function notifyNewAlerts(feed) {
 
 export const eventsView = {
   title: 'Events',
-  load(load) { load('events', '/api/events'); },
-  mount(root) {
+  load(load, route, force) { load('events', '/api/events', force); },
+  mount(root, route) {
+    if (route.alerts) Object.assign(view, { subnet: '', kind: 'alert', page: 1 });
+    else if (view.kind === 'alert') Object.assign(view, { kind: 'all', page: 1 });
     root.innerHTML = '<div class="view-heading"><h1>Events</h1><p>Every change the monitor has recorded: new competitions and stages, champions, deadlines, ' +
       'team announcements, releases and commits, chain changes and source outages. Red dots are alerts, which also go to Telegram.</p></div>' +
       '<section class="panel"><div class="table-controls">' +
@@ -62,7 +64,12 @@ export const eventsView = {
     });
     root.addEventListener('click', event => {
       const button = event.target.closest('button');
-      if (button?.dataset.eventKind) { view.kind = button.dataset.eventKind; view.page = 1; this.update(); }
+      if (button?.dataset.eventKind) {
+        view.kind = button.dataset.eventKind;
+        view.page = 1;
+        history.replaceState(null, '', view.kind === 'alert' ? '#events/alerts' : '#events');
+        this.update();
+      }
       if (button?.dataset.eventPage) { view.page += Number(button.dataset.eventPage); this.update(); }
     });
   },

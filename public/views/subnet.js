@@ -2,14 +2,14 @@
 // Subnet-specific extra tabs (only SN80 has them today) come from views/extras.js.
 import { CODE_CATEGORIES } from '../lib/github.js';
 import { subnetByNetuid, tabsOf } from '../lib/subnets.js';
-import { matchIdentity, roleOf } from '../lib/roles.js';
+import { roleOf } from '../lib/roles.js';
 import { chainIsLive, chainOf, graphOf, note, overviewOf, saveWatchlist, state, unavailable } from '../lib/store.js';
 import {
   badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
 import { loadCompetitionDashboard, mountCompetitionDashboard } from './competitions.js';
-import { chainSource, competitionBlock, minerPoolTaoPerDay, minerTaoPerDay } from './common.js';
+import { chainSource, minerPoolTaoPerDay, minerTaoPerDay } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
 import { loadHistory, mountHistory } from './history.js';
@@ -168,7 +168,7 @@ function exportCsv(netuid) {
 
 // ---- Competitions ----
 
-function competitionsBody(netuid, showCompetitions = true) {
+function operatorSources(netuid) {
   const subnet = overviewOf(netuid);
   if (!subnet) return unavailable('overview', 'Loading competitions…');
   const chain = chainOf(netuid);
@@ -176,7 +176,6 @@ function competitionsBody(netuid, showCompetitions = true) {
     escape(source.name), badge(source.ok ? 'Responding' : 'Failing'), [source.latencyMs == null ? '—' : number.format(source.latencyMs) + ' ms'],
     escape(source.ok ? '' : (source.error || '') + (source.failingSince ? ' Failing since ' + date(source.failingSince) + '.' : '')),
   ]));
-  const identify = entry => matchIdentity(entry, graphOf(netuid), chain.ownerHotkey);
   const gross = minerPoolTaoPerDay(chain);
   const burn = chain.burnUidShare > 0 ? [{ burn: true, uids: chain.burnUids, share: chain.burnUidShare }] : [];
   const rows = [...(chain.topOperators || []), ...burn].sort((a, b) => b.share - a.share);
@@ -184,12 +183,9 @@ function competitionsBody(netuid, showCompetitions = true) {
     row.burn ? badge('Burn UID') : keyCell(row.coldkey), '<span class="mono">' + row.uids.map(uid => '#' + uid).join(', ') + '</span>',
     [share(row.share)], [taoText(gross == null ? null : gross * row.share)],
   ])) : empty(chain.uids == null ? 'Miner earnings are unavailable.' : 'No mining incentive recorded.');
-  const competitions = showCompetitions ? (subnet.staleCompetitions ? '<div class="notice">The competition source is failing. Showing the last good snapshot.</div>' : '') +
-    (subnet.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') +
-    (subnet.competitions.length ? subnet.competitions.map(item => competitionBlock({ ...item, champion: identify(item.champion), leaders: item.leaders?.map(identify) })).join('') : empty('This subnet lists no competitions right now.')) : '';
-  return competitions + '<h3 class="split-heading">Top operators</h3><div class="table-note">Incentive shares combine funded mechanisms and are grouped by coldkey. ' +
+  return '<h3 class="split-heading">Top operators</h3><div class="table-note">Incentive shares combine funded mechanisms and are grouped by coldkey. ' +
     'Daily projections value each incentive share at the current miner allocation and spot price. The burn UID row shows its allocation before withholding. ' +
-    'The full list is under Miners & emissions.</div>' + operators + '<h3 class="split-heading">Sources</h3>' + sources;
+    'The full list is under Miners.</div>' + operators + '<h3 class="split-heading">Sources</h3>' + sources;
 }
 
 // ---- GitHub ----
@@ -290,9 +286,9 @@ function header(meta) {
   const allocationRows = [['Miners and programs (net)', allocation.minerNet], ['Miner withholding', allocation.withheld],
     ['Validators and stakers', allocation.validator], ['Owner', allocation.owner], ['Configured burn', allocation.burn], ['Recycle', allocation.recycle],
     ...allocation.gamma.map(row => ['Gamma to SN' + row.netuid, row.value])];
-  const allocationTable = '<details class="allocation-details"><summary>Emission allocation · TAO-eq per day</summary>' +
+  const allocationTable = '<h3 class="split-heading">Daily allocations · TAO-eq</h3>' +
     table(['Allocation', ['TAO-eq / day']], allocationRows.map(([label, amount]) => [escape(label), [taoText(amount)]])) +
-    '<div class="table-note">Projected from on-chain token issuance and the configured split at 7,200 blocks per day. Miner withholding is separate from configured burn. Validator totals include the staker budget.</div>' + valuationNote(meta.netuid) + '</details>';
+    '<div class="table-note">Projected from on-chain token issuance and the configured split at 7,200 blocks per day. Miner withholding is separate from configured burn. Validator totals include the staker budget.</div>' + valuationNote(meta.netuid);
   const live = chainIsLive();
   return (!live && subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
     (!live && subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
@@ -309,8 +305,8 @@ export const subnetView = {
     const netuid = route.netuid;
     const meta = subnetByNetuid(netuid);
     load('overview', '/api/overview', force);
+    if (route.section === 'competitions' || route.section === 'emissions') loadHistory(load, netuid, force);
     if (route.section === 'competitions') {
-      loadHistory(load, netuid, force);
       loadCompetitionDashboard(load, meta, route.competitionId || route.param, force);
     }
     if (route.section === 'miners') {
@@ -328,18 +324,19 @@ export const subnetView = {
     const meta = subnetByNetuid(route.netuid);
     reset(meta.netuid);
     const tabs = tabsOf(meta);
-    root.innerHTML = '<div class="view-heading subnet-heading"><div><span class="subnet-id large">SN' + meta.netuid + '</span><h1>' + escape(meta.name) + '</h1></div>' +
-      '<p>' + escape(meta.focus) + '</p><div class="panel-actions">' +
-      (route.section === 'competitions' ? '<button class="button" type="button" data-jump-history>Jump to history</button>' : '') +
-      link(meta.site, 'Official site ↗', 'button') +
-      link('https://github.com/' + meta.github, 'GitHub ↗', 'button') + link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></div>' +
-      '<div class="table-note freshness" id="freshness"></div><div id="subnet-facts"></div>' +
-      '<nav class="tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
-        (id === route.section ? ' aria-current="page"' : '') + '>' +
-        escape(id === 'competitions' ? 'Competition dashboard' : label) + '</a>').join('') + '</nav>' +
+    root.innerHTML = '<div class="view-heading compact-subnet-heading"><div><span class="subnet-id large">SN' + meta.netuid +
+      '</span><h1>' + escape(meta.name) + '</h1></div><details class="subnet-links"><summary>About &amp; links</summary><div><p>' + escape(meta.focus) + '</p>' +
+      link(meta.site, 'Official site ↗', 'button') + link('https://github.com/' + meta.github, 'GitHub ↗', 'button') +
+      link('https://taostats.io/subnets/' + meta.netuid, 'Taostats ↗', 'button') + '</div></details></div>' +
+      '<nav class="tabs subnet-tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
+        (id === route.section ? ' aria-current="page"' : '') + '>' + escape(label) + '</a>').join('') + '</nav>' +
+      '<label class="mobile-sections"><span class="sr-only">Subnet section</span><select id="subnet-section">' + tabs.map(([id, label]) =>
+        '<option value="' + id + '"' + (id === route.section ? ' selected' : '') + '>' + escape(label) + '</option>').join('') + '</select></label>' +
       '<section class="panel" id="section-body"></section>' +
-      (route.section === 'competitions' ? '<div class="section-block" id="subnet-history" tabindex="-1" aria-label="Subnet history"></div>' : '');
+      (route.section === 'emissions' ? '<div class="section-block" id="subnet-history"></div>' :
+        route.section === 'competitions' ? '<details class="panel overview-detail section-block"><summary>Chain history for this competition’s window</summary><div id="subnet-history"></div></details>' : '');
     const body = root.querySelector('#section-body');
+    root.querySelector('#subnet-section').addEventListener('change', event => { location.hash = '#sn/' + meta.netuid + '/' + event.target.value; });
     if (route.section === 'competitions') {
       let initialId;
       try { initialId = decodeURIComponent(route.param || ''); } catch { initialId = ''; }
@@ -350,13 +347,9 @@ export const subnetView = {
       });
       body.addEventListener('competitionchange', () => this.update(route));
     }
-    if (route.section === 'competitions') {
-      const history = root.querySelector('#subnet-history');
-      route.updateHistory = mountHistory(history, meta.netuid, () => route.competition);
-      root.querySelector('[data-jump-history]').addEventListener('click', () => {
-        history.focus({ preventScroll: true });
-        history.scrollIntoView();
-      });
+    if (route.section === 'competitions' || route.section === 'emissions') {
+      route.updateHistory = mountHistory(root.querySelector('#subnet-history'), meta.netuid,
+        route.section === 'competitions' ? () => route.competition : null);
     }
     if (route.section === 'miners') minersMount(body, meta.netuid);
     if (EXTRAS[meta.netuid]?.sections[route.section]) EXTRAS[meta.netuid].sections[route.section].mount?.(body, route);
@@ -382,8 +375,6 @@ export const subnetView = {
   },
   update(route) {
     const meta = subnetByNetuid(route.netuid);
-    document.getElementById('freshness').innerHTML = freshness();
-    document.getElementById('subnet-facts').innerHTML = header(meta);
     const body = document.getElementById('section-body');
     const extra = EXTRAS[meta.netuid]?.sections[route.section];
     if (extra) extra.update(body, route);
@@ -391,9 +382,13 @@ export const subnetView = {
     else if (route.section === 'miners') minersUpdate(meta.netuid);
     else if (route.section === 'github') body.innerHTML = githubBody(meta);
     else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);
-    else {
-      route.updateCompetitions?.(() => competitionsBody(meta.netuid, false));
-      route.updateHistory?.();
+    else if (route.section === 'emissions') {
+      body.innerHTML = '<div class="panel-heading"><h2>Subnet emissions</h2></div><div class="table-note">' + freshness() +
+        '</div>' + header(meta) + operatorSources(meta.netuid);
+      route.updateHistory();
+    } else {
+      route.updateCompetitions();
+      route.updateHistory();
     }
   },
 };

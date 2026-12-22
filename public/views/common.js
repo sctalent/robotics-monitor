@@ -79,18 +79,15 @@ export function eventList(events, { showSubnet = true } = {}) {
     '</small></div><div class="activity-tail">' + badge(event.kind) + '<small>' + when(event.at) + '</small></div></li>').join('') + '</ul>';
 }
 
-export function competitionBlock(competition) {
+export function competitionStandings(competition) {
   const schedule = competition.schedule || [];
   const finished = schedule.length && schedule.every(step => Date.parse(step.at) <= Date.now());
   const steps = schedule.map(step => {
     const past = Date.parse(step.at) <= Date.now();
     return '<li class="' + (past ? 'past' : '') + '"><span>' + escape(step.label) + '</span><span>' + date(step.at) + ' · ' + escape(relative(step.at)) + '</span></li>';
   }).join('');
-  // A finished competition only needs its end date; its full timeline stays one click away.
-  const timeline = !steps ? '' : finished
-    ? '<details class="schedule-details"><summary>Ended ' + date(schedule.at(-1).at) + ' · ' + escape(relative(schedule.at(-1).at)) +
-      ' · show timeline</summary><ul class="schedule-list">' + steps + '</ul></details>'
-    : '<ul class="schedule-list">' + steps + '</ul>';
+  const timeline = !steps ? '' : '<details class="competition-disclosure"><summary>' +
+    (finished ? 'Completed timeline' : 'Schedule') + '</summary><ul class="schedule-list">' + steps + '</ul></details>';
   const submissionTimes = competition.leaders?.some(row => row.submittedAt);
   const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Role', 'Hotkey', 'Coldkey', ['Score'], ...(submissionTimes ? ['Submission time'] : []), 'Detail'], competition.leaders.map(row => [
     row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', roleBadge(row.role),
@@ -99,14 +96,10 @@ export function competitionBlock(competition) {
   ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
   const champion = competition.champion;
   const since = /^\d{4}-\d{2}-\d{2}T/.test(champion?.since || '') ? date(champion.since) : champion?.since;
-  // Sources often keep the status "active" through every stage, so it is shown only when it says something else.
-  const status = competition.status && competition.status !== competition.stage && competition.status !== 'active';
-  return '<h3 class="split-heading">' + link(competition.url, competition.name) + ' ' + (competition.stage ? badge(competition.stage) : '') +
-    (status ? ' ' + badge(competition.status) : '') + '</h3>' +
-    '<div class="table-note">' + escape([competition.kind, competition.entries != null ? competition.entries + ' entries' : null].filter(Boolean).join(' · ')) +
-    (competition.note ? '<br>' + escape(competition.note) : '') + '</div>' +
-    (champion ? '<div class="champion-line"><strong>Champion ' + who(champion) + '</strong>' + roleBadge(champion.role) +
+  return timeline + '<details class="competition-disclosure"><summary>Published standings</summary>' +
+    (competition.note ? '<div class="table-note">' + escape(competition.note) + '</div>' : '') +
+    (champion ? '<div class="champion-line"><strong>Leader ' + who(champion) + '</strong>' + roleBadge(champion.role) +
       '<span>score ' + score(champion.score) + '</span>' + (since ? '<span>since ' + escape(since) + '</span>' : '') +
       '<span class="champion-key">hotkey ' + keyCell(champion.hotkey) + '</span><span class="champion-key">coldkey ' + keyCell(champion.coldkey) + '</span></div>' : '') +
-    timeline + leaders;
+    leaders + '</details>';
 }

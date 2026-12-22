@@ -79,7 +79,7 @@ export function isRobotics(subnet) {
   return subnet?.robotics !== false;
 }
 
-export const SECTIONS = [['competitions', 'Competitions'], ['miners', 'Miners & emissions'], ['github', 'GitHub'], ['discord', 'Announcements']];
+export const SECTIONS = [['competitions', 'Competitions'], ['emissions', 'Emissions'], ['miners', 'Miners'], ['github', 'GitHub'], ['discord', 'Announcements']];
 
 export function subnetByNetuid(netuid) {
   return SUBNETS.find(subnet => subnet.netuid === Number(netuid)) || null;

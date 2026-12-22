@@ -24,7 +24,7 @@ function parse() {
     const sections = tabsOf(meta).map(([id]) => id);
     return { page: 'subnet', netuid: meta.netuid, section: sections.includes(rest[1]) ? rest[1] : 'competitions', param: rest[2] || null };
   }
-  return { page: head === 'events' ? 'events' : 'overview' };
+  return head === 'events' ? { page: 'events', alerts: rest[0] === 'alerts' } : { page: 'overview' };
 }
 
 function title(route) {
@@ -39,6 +39,7 @@ function navigation(route) {
     if (current) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
   }
   $('breadcrumb').textContent = title(route);
+  $('mobile-subnet').value = route.netuid || '';
   document.title = (route.page === 'overview' ? '' : title(route) + ' · ') + 'Robotics Subnets Monitor';
 }
 
@@ -47,11 +48,32 @@ function render() {
   VIEWS[route.page].update(route);
   const overview = state.data.overview?.data;
   const liveKey = route.page === 'subnet' ? 'chain-' + route.netuid : 'chain';
-  const failed = [liveKey, 'overview', 'events'].some(key => state.errors[key]) || overview?.staleCandidates ||
-    (overview && !Array.isArray(overview.candidates)) || overview?.subnets.some(subnet => subnet.health.some(source => !source.ok));
+  const subnets = overview?.subnets || [];
+  const visible = route.page === 'subnet' ? subnets.filter(subnet => subnet.netuid === route.netuid) : route.page === 'overview' ? subnets : [];
+  const delayed = visible.filter(subnet => subnet.health.some(source => !source.ok));
+  const failures = delayed.flatMap(subnet => subnet.health.filter(source => !source.ok).map(source =>
+    (route.page === 'subnet' ? '' : subnet.name + ': ') + source.name));
+  if (state.errors[liveKey] && route.page !== 'events') failures.unshift('Finney');
+  if (state.errors.overview || state.data.overview?.stale) failures.unshift('Subnet snapshot');
+  if (state.errors.events && route.page === 'events') failures.unshift('Events');
+  if (route.page === 'overview' && overview?.staleCandidates) failures.push('Subnet registry');
+  if (route.page === 'subnet') {
+    const key = route.section === 'github' ? 'github-' + subnetByNetuid(route.netuid).github :
+      route.section === 'discord' ? 'discord' : 'details-' + route.netuid;
+    if (state.errors[key] || state.data[key]?.stale) failures.push(
+      route.section === 'github' ? 'GitHub' : route.section === 'discord' ? 'Discord' : 'Project details');
+  }
+  const sources = [...new Set(failures)];
   const loaded = state.data.overview || (route.page === 'events' && state.data.events);
-  $('source-status').className = 'source-status' + (failed ? ' partial' : loaded ? ' live' : '');
-  $('source-status').innerHTML = '<i></i>' + (failed ? 'Source delayed' : loaded ? 'Sources connected' : 'Connecting');
+  const indicator = $('source-status');
+  const label = sources.length ? (sources.length === 1 && route.page === 'subnet' ? sources[0] + ' delayed' : sources.length + (sources.length === 1 ? ' source delayed' : ' sources delayed'))
+    : loaded ? 'Sources connected' : 'Connecting';
+  indicator.className = 'source-status' + (sources.length ? ' partial' : loaded ? ' live' : '');
+  indicator.title = sources.join(', ');
+  if (indicator.dataset.label !== label) {
+    indicator.dataset.label = label;
+    indicator.replaceChildren(document.createElement('i'), document.createTextNode(label));
+  }
 }
 
 function show() {
@@ -76,6 +98,11 @@ function refresh(force) {
 setRenderer(render);
 $('subnet-nav').innerHTML = SUBNETS.map(subnet => '<a href="#sn/' + subnet.netuid + '" data-nav="sn' + subnet.netuid + '"><span class="nav-id">SN' + subnet.netuid +
   '</span>' + escape(subnet.name) + '</a>').join('');
+$('mobile-subnet').insertAdjacentHTML('beforeend', SUBNETS.map(subnet =>
+  '<option value="' + subnet.netuid + '">SN' + subnet.netuid + ' · ' + escape(subnet.short) + '</option>').join(''));
+$('mobile-subnet').addEventListener('change', event => {
+  if (event.target.value) location.hash = '#sn/' + event.target.value;
+});
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 $('refresh').addEventListener('click', () => { refresh(true); pollChain(); });
 window.addEventListener('hashchange', () => { show(); pollChain(); });

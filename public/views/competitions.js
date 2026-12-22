@@ -1,8 +1,8 @@
-import { competitionChoices, competitionSections, competitionStatus, podiumShares, selectCompetition } from '../lib/competitions.js';
+import { competitionChoices, competitionIsArchived, competitionSections, competitionStatus, podiumShares, selectCompetition } from '../lib/competitions.js';
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, load as loadFeed, note, overviewOf, state } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, number, share, table } from '../lib/ui.js';
-import { competitionBlock, who } from './common.js';
+import { badge, date, empty, escape, link, number, relative, score, share, table, when } from '../lib/ui.js';
+import { competitionStandings, nextStep, who } from './common.js';
 import { bindDetails, renderDetailSections } from './details.js';
 import { alphaToTao, dailyAllocation, taoText } from '../lib/money.js';
 import { quoteOf, valuationNote } from '../lib/valuation.js';
@@ -65,7 +65,6 @@ function rewardDetail(item, netuid) {
   const rewards = item.rewards || {};
   const shares = podiumShares(rewards.podiumSplit);
   const facts = [
-    ['Competition emission / allocation', emission(item, netuid)],
     ...(Number.isFinite(rewards.totalAlpha) ? [['Reported total earnings at this quote', taoText(alphaToTao(rewards.totalAlpha, quoteOf(netuid)))]] : []),
     ...(Number.isFinite(rewards.poolAlpha) ? [['Published season pool at this quote', taoText(alphaToTao(rewards.poolAlpha, quoteOf(netuid)))]] : []),
     ...(rewards.status ? [['Reward status', rewards.status]] : []),
@@ -73,25 +72,43 @@ function rewardDetail(item, netuid) {
     ...(Number.isFinite(rewards.leaderShare) ? [['Leader bonus when eligible', taoText(dailyAllocation(chainOf(netuid)).minerGross == null ? null :
       dailyAllocation(chainOf(netuid)).minerGross * rewards.leaderShare) + ' / day (' + share(rewards.leaderShare) + ')']] : []),
   ];
-  return '<h3 class="split-heading">Competition rewards</h3>' + table(['Figure', 'Published value'], facts.map(([label, value]) => [escape(label), escape(value)])) +
-    '<div class="table-note">' + escape(rewards.note || 'A separate emission amount is not published for this competition.') +
-    ' Subnet totals above cover every competition and other subnet programs.</div>' + valuationNote(netuid, true);
+  return '<details class="competition-disclosure"><summary>Reward details and valuation</summary>' +
+    (facts.length ? table(['Figure', 'Published value'], facts.map(([label, value]) => [escape(label), escape(value)])) : '') +
+    '<div class="table-note">' + escape(rewards.note || 'Competition reward figures use the subnet’s on-chain quote.') +
+    '</div>' + valuationNote(netuid, true) + '</details>';
+}
+
+function competitionSnapshot(item, netuid, champion) {
+  const step = nextStep(item);
+  const milestone = step ? escape(step.label) + ' · ' + escape(relative(step.at)) : 'None scheduled';
+  const stats = [
+    ['Leader', champion ? who(champion) : 'None published', Number.isFinite(champion?.score) ? 'Score ' + score(champion.score) : ''],
+    ['Submissions', count(item.entries), item.acceptingSubmissions === true ? 'Accepting entries' : item.acceptingSubmissions === false && !item.testMode ? 'Entries closed' : ''],
+    ['Next milestone', milestone, step ? when(step.at) : ''],
+    ['Competition reward', escape(emission(item, netuid)), '<a href="#sn/' + netuid + '/emissions">Subnet emissions ↗</a>'],
+  ];
+  return '<div class="competition-snapshot"><div class="competition-title"><h2>' + link(item.url, item.name) + '</h2>' + badge(competitionStatus(item)) + '</div>' +
+    '<dl class="competition-facts">' + stats.map(([label, value, detail]) => '<div><dt>' + label + '</dt><dd>' + value +
+      (detail ? '<small>' + detail + '</small>' : '') + '</dd></div>').join('') + '</dl></div>';
 }
 
 export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
-  body.innerHTML = '<div class="panel-heading"><div><h2>Competitions</h2><p>Select a competition to see its own status, rewards and results.</p></div></div>' +
-    '<div id="competition-notice"></div><details class="competition-summary" open><summary>All competition statuses</summary><div id="competition-summary"></div></details>' +
-    '<div class="competition-picker"><label for="competition-select">Competition</label><select id="competition-select" disabled></select></div>' +
-    '<div id="competition-result"></div><div id="competition-rewards"></div><div id="competition-records"></div>' +
-    '<details class="carbon-chain-details"><summary>Subnet-wide operators and source health</summary><div id="competition-chain"></div></details>';
+  body.innerHTML = '<div class="competition-picker"><label>Competition <select id="competition-select" disabled></select></label>' +
+    '<label><span class="sr-only">Competition catalog</span><select id="competition-scope"><option value="current">Current</option>' +
+    '<option value="archive">Archive</option></select></label></div><div id="competition-notice"></div>' +
+    '<div id="competition-result"></div>' +
+    '<details class="competition-disclosure"><summary>Compare competitions</summary><div id="competition-summary"></div></details>' +
+    '<div id="competition-rewards"></div><div id="competition-standings"></div><div id="competition-records"></div>';
   const $ = id => body.querySelector('#competition-' + id);
   const records = $('records');
   bindDetails(records);
   let selected = initialId || '';
   let last;
+  let scope = null;
+  let catalog = [];
   let selectionKey;
   let requestedSeason;
-  const update = getChainDetails => {
+  const update = () => {
     const subnet = overviewOf(meta.netuid);
     const feed = state.data['details-' + meta.netuid];
     const choices = competitionChoices(subnet?.competitions, feed?.data?.tabs);
@@ -103,9 +120,14 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
       if (index >= 0) choices[index] = item; else choices.push(item);
     }
     const catalogLoading = meta.netuid === 80 ? !state.data['sn80-tracks'] && !state.errors['sn80-tracks'] :
-      Boolean(meta.details && !feed && !state.errors['details-' + meta.netuid]);
+      Boolean(meta.netuid !== 42 && meta.details && !feed && !state.errors['details-' + meta.netuid]);
     let item = selectCompetition(choices, selected, catalogLoading);
-    if (item) selected = String(item.id);
+    if (item) {
+      selected = String(item.id);
+      scope = competitionIsArchived(item) ? 'archive' : 'current';
+    }
+    catalog = choices;
+    const visible = choices.filter(row => competitionIsArchived(row) === (scope === 'archive'));
     if (meta.netuid === 80 && item) {
       const season = state.data['sn80-tracks']?.data?.find(row => String(row.id) === selected);
       if (season && requestedSeason !== selected) { requestedSeason = selected; loadSeason(loadFeed, season); }
@@ -118,7 +140,7 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
     const owner = chainOf(meta.netuid).ownerHotkey;
     const quote = quoteOf(meta.netuid);
     const fill = entry => matchIdentity(entry, graph, owner);
-    const inputs = [subnet, feed, graph, owner, selected, state.errors['details-' + meta.netuid], state.data['sn80-tracks'],
+    const inputs = [subnet, feed, graph, owner, selected, scope, Math.floor(Date.now() / 60000), state.errors['details-' + meta.netuid], state.data['sn80-tracks'],
       state.data['sn80-submissions-' + selected], state.data['sn80-season-' + selected], state.data['sn80-settlements'],
       state.errors['sn80-submissions-' + selected], state.errors['sn80-season-' + selected], quote?.price, quote?.block, quote?.at];
     if (!last?.every((value, i) => value === inputs[i])) {
@@ -127,21 +149,40 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
         (subnet?.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') + note('details-' + meta.netuid) +
         (!feed && state.errors['details-' + meta.netuid] ? '<div class="notice">' + escape(state.errors['details-' + meta.netuid]) + '</div>' : '') +
         (meta.netuid === 80 ? note('sn80-submissions-' + selected) + note('sn80-season-' + selected) : '');
-      $('summary').innerHTML = choices.length ? table(['Competition', 'Status', ['Submissions'], 'Leader', 'Emission / allocation (TAO-eq)'], choices.map(row => [
+      $('summary').innerHTML = visible.length ? table(['Competition', 'Status', ['Submissions'], 'Leader', 'Emission / allocation (TAO-eq)'], visible.map(row => [
         '<button class="competition-link" type="button" data-pick-competition="' + escape(row.id) + '">' + escape(row.name) + '</button>',
         badge(competitionStatus(row)), [count(row.entries)], who(fill(row.champion)), escape(emission(row, meta.netuid)),
       ])) : empty(subnet ? 'No public competitions are listed for this subnet.' : 'Loading competitions…');
       const select = $('select');
-      select.innerHTML = choices.map(row => '<option value="' + escape(row.id) + '">' + escape(row.name + ' · ' + competitionStatus(row)) + '</option>').join('');
+      const options = visible.map(row => '<option value="' + escape(row.id) + '">' + escape(row.name) + '</option>').join('');
+      if (select.markup !== options) { select.markup = options; select.innerHTML = options; }
       select.disabled = !item;
       if (item) select.value = selected;
-      $('result').innerHTML = item ? '<div class="table-note competition-state">' + badge(competitionStatus(item)) +
-        (item.acceptingSubmissions === true ? ' · Accepting submissions' : item.acceptingSubmissions === false ? ' · Submissions closed' : '') +
-        ' · Submissions: ' + count(item.entries) + (item.entryCounts ? ' · ' + Object.entries(item.entryCounts).filter(([, n]) => Number.isFinite(n))
-          .map(([name, n]) => number.format(n) + ' ' + name.replace(/[A-Z]/g, char => ' ' + char.toLowerCase()).replaceAll('_', ' ')).join(' · ') : '') + '</div>' +
-        competitionBlock({ ...item, champion: fill(item.champion), leaders: item.leaders?.map(fill) }) : '';
-      $('rewards').innerHTML = item ? rewardDetail(item, meta.netuid) : '';
-      const current = item && !/finished|completed|archived|closed|ended/i.test(competitionStatus(item));
+      $('scope').value = scope || 'current';
+      $('scope').disabled = !choices.some(competitionIsArchived) || !choices.some(row => !competitionIsArchived(row));
+      const champion = fill(item?.champion);
+      const result = item ? competitionSnapshot(item, meta.netuid, champion)
+        : empty(catalogLoading && selected ? 'Loading the selected competition…' : subnet ? 'No public competitions listed.' : 'Loading competitions…');
+      const counts = Object.entries(item?.entryCounts || {}).filter(([, n]) => Number.isFinite(n)).map(([name, n]) =>
+        number.format(n) + ' ' + name.replace(/[A-Z]/g, char => ' ' + char.toLowerCase()).replaceAll('_', ' '));
+      const notes = [item?.kind, ...counts, subnet?.note].filter(Boolean).join(' · ');
+      const sourceNotes = notes ? '<details class="competition-disclosure"><summary>Competition notes</summary><div class="table-note">' +
+        escape(notes) + '</div></details>' : '';
+      const rewards = item ? rewardDetail(item, meta.netuid) : '';
+      const standings = item ? competitionStandings({ ...item, champion, leaders: item.leaders?.map(fill) }) : '';
+      for (const [id, html] of [['result', result], ['rewards', rewards], ['standings', standings + sourceNotes]]) {
+        const element = $(id);
+        if (element.markup === html) continue;
+        const open = selected === element.competitionId ? [...element.querySelectorAll('details[open]')]
+          .map(details => details.querySelector('summary')?.textContent) : [];
+        element.competitionId = selected;
+        element.markup = html;
+        element.innerHTML = html;
+        for (const details of element.querySelectorAll('details')) {
+          details.open = open.includes(details.querySelector('summary')?.textContent);
+        }
+      }
+      const current = item && !competitionIsArchived(item);
       let sections = item ? competitionSections(feed?.data?.tabs, selected).filter(section => section.rows.length || (current && /submissions/i.test(section.title))) : [];
       if (meta.netuid === 80 && item) sections = openRobotoResults(item);
       const snapshot = meta.netuid === 80 ? state.data['sn80-submissions-' + selected] : feed;
@@ -158,14 +199,17 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
       const nextKey = selected + ':' + (item?.schedule || []).map(step => step.at).join('|');
       if (selectionKey !== nextKey) { selectionKey = nextKey; onSelection(item); }
     }
-    const chain = getChainDetails();
-    if ($('chain').competitionMarkup !== chain) { $('chain').competitionMarkup = chain; $('chain').innerHTML = chain; }
   };
   const choose = id => {
     selected = String(id);
     history.replaceState(null, '', '#sn/' + meta.netuid + '/competitions/' + encodeURIComponent(selected));
     body.dispatchEvent(new CustomEvent('competitionchange'));
   };
+  $('scope').addEventListener('change', event => {
+    const archived = event.target.value === 'archive';
+    const first = catalog.find(row => competitionIsArchived(row) === archived);
+    if (first) choose(first.id);
+  });
   $('select').addEventListener('change', event => choose(event.target.value));
   body.addEventListener('click', event => {
     const id = event.target.closest('[data-pick-competition]')?.dataset.pickCompetition;
