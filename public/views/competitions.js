@@ -47,10 +47,10 @@ function openRobotoResults(item) {
   const feed = state.data['sn80-submissions-' + item.id];
   const board = state.data['sn80-season-' + item.id];
   const sections = [];
-  if (feed) sections.push({ type: 'table', title: 'Submissions', search: true,
+  if (feed) sections.push({ type: 'table', title: 'Submissions', search: true, rowNote: 'reason',
     note: 'Published records for this season only. Submission times use your local time zone.',
     columns: [['submitted', 'Submission time', 'timestamp'], ['uid', 'UID', 'uid'], ['role', 'Role now', 'role'], ['hotkey', 'Hotkey', 'hotkey'],
-      ['model', 'Model', 'text'], ['status', 'State', 'badge'], ['score', 'Score', 'score'], ['reason', 'Reason', 'text']],
+      ['model', 'Model', 'text'], ['status', 'State', 'badge'], ['score', 'Score', 'score'], ['reason', 'Rejection reason', 'text']],
     rows: feed.data.map(row => ({ submitted: row.submittedAt, uid: row.uid, hotkey: row.hotkey, model: row.model || row.taskId, status: row.status, score: row.score, reason: row.rejection }))
       .sort((a, b) => Date.parse(b.submitted) - Date.parse(a.submitted)) });
   const leaders = (Array.isArray(board?.data) ? board.data : board?.data?.rows) || [];

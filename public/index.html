@@ -12,29 +12,23 @@
 </head>
 <body>
   <a class="skip" href="#view">Skip to content</a>
-  <aside class="sidebar">
-    <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">R</span><span><strong>Robotics Subnets</strong><small>Bittensor monitor</small></span></a>
-    <nav aria-label="Dashboard">
-      <p class="nav-label">MONITOR</p>
-      <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Overview</a>
-      <a href="#events" data-nav="events"><span data-icon="bell"></span>Events</a>
-      <p class="nav-label nav-group">SUBNETS</p>
-      <div id="subnet-nav" class="subnet-nav"></div>
-      <label class="mobile-subnet-picker"><span class="sr-only">Switch subnet</span><select id="mobile-subnet"><option value="">Subnets</option></select></label>
-    </nav>
-    <div class="sidebar-footer">
-      <p class="nav-label">NETWORK</p>
-      <div class="network"><i></i><span><strong>Finney mainnet</strong><small>Bittensor robotics subnets</small></span></div>
-      <a href="https://github.com/sctalent/robotics-monitor" target="_blank" rel="noopener">Source on GitHub <span data-icon="out"></span></a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">R</span><strong>Robotics Subnets</strong></a>
+      <nav class="main-nav" aria-label="Monitor">
+        <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Overview</a>
+        <a href="#events" data-nav="events"><span data-icon="bell"></span>Events</a>
+        <label class="subnet-picker"><span class="sr-only">Switch subnet</span><select id="subnet-picker"><option value="" disabled>Subnets</option></select></label>
+      </nav>
+      <div class="top-actions">
+        <span class="source-status" id="source-status" role="status"><i></i>Connecting</span>
+        <button class="button" type="button" id="refresh" aria-label="Refresh"><span data-icon="refresh"></span><span class="refresh-label">Refresh</span></button>
+      </div>
     </div>
-  </aside>
+  </header>
   <main id="main">
-    <header class="topbar">
-      <div class="breadcrumb"><span>Monitor</span><span aria-hidden="true">/</span><strong id="breadcrumb">Overview</strong></div>
-      <div class="top-actions"><span class="source-status" id="source-status" role="status"><i></i>Connecting</span><button class="button" type="button" id="refresh"><span data-icon="refresh"></span>Refresh</button></div>
-    </header>
     <div class="view" id="view" tabindex="-1"></div>
-    <footer class="footer"><span>Sources</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://www.nepher.ai/" target="_blank" rel="noopener">Nepher</a><a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto</a><a href="https://swarm124.com/" target="_blank" rel="noopener">Swarm</a><a href="https://unidroid.ai/" target="_blank" rel="noopener">Unidroid</a><a href="https://discord.com/invite/bittensor" target="_blank" rel="noopener">Bittensor Discord</a></footer>
+    <footer class="footer"><span>Finney mainnet</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://www.nepher.ai/" target="_blank" rel="noopener">Nepher</a><a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto</a><a href="https://swarm124.com/" target="_blank" rel="noopener">Swarm</a><a href="https://unidroid.ai/" target="_blank" rel="noopener">Unidroid</a><a href="https://discord.com/invite/bittensor" target="_blank" rel="noopener">Bittensor Discord</a><a href="https://github.com/sctalent/robotics-monitor" target="_blank" rel="noopener">Monitor source <span data-icon="out"></span></a></footer>
   </main>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

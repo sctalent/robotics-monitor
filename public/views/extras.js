@@ -173,15 +173,15 @@ const submissions = {
       available.length + ' of ' + selected.length + ' seasons loaded';
     body.querySelector('#submission-results').innerHTML = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. Private egocentric uploads are listed in ' +
       link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>' +
-      (visible.length ? table(['Submission time', 'Submission', 'Status', ['Score'], 'Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey', 'Rejection reason'], visible.map(row => {
+      (visible.length ? table(['Submission time', 'Submission', 'Status', ['Score'], 'Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey'], visible.map(row => {
         const task = row.taskId ? link('https://api.openroboto.ai/api/v1/submissions/' + encodeURIComponent(row.taskId), row.taskId.slice(0, 8) + '…', 'detail-link mono') : '';
         const model = row.model ? link('https://huggingface.co/' + row.model.split('/').map(encodeURIComponent).join('/'), row.model, 'detail-link') : '';
         const who = identityFor(80, row.hotkey);
         return [date(row.submittedAt), (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
           row.status ? badge(row.status, statusLabel(row.status)) : '—', [amt(row.score)], escape(row.season.label),
-          row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey),
-          row.rejection ? '<span class="field-prose">' + escape(row.rejection) + '</span>' : '—'];
-      })) + pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length, start > 0, start + size < matches.length)
+          row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey)];
+      }), 'OpenRoboto submissions', { label: 'Rejection reason', values: visible.map(row => row.rejection) }) +
+        pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length, start > 0, start + size < matches.length)
         : empty(ui.loading || available.length < selected.length ? 'Loading public submissions…' : search || status ? 'No submissions match these filters.' : 'No public submissions in this view.'));
   },
 };

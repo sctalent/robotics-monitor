@@ -44,12 +44,16 @@ function tableBody(section, index) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   settings.page = Math.min(Math.max(1, settings.page), pages);
   const start = (settings.page - 1) * PAGE;
-  const headers = section.columns.map(([, label, kind]) => NUMERIC.has(kind) ? [label] : label);
-  const visible = rows.slice(start, start + PAGE).map(row => section.columns.map(([key, , kind]) => {
+  const page = rows.slice(start, start + PAGE);
+  const noteColumn = section.columns.find(([key]) => key === section.rowNote);
+  const columns = section.columns.filter(column => column !== noteColumn);
+  const headers = columns.map(([, label, kind]) => NUMERIC.has(kind) ? [label] : label);
+  const visible = page.map(row => columns.map(([key, , kind]) => {
     const value = cell(kind, row[key]);
     return NUMERIC.has(kind) ? [value] : value;
   }));
-  return table(headers, visible, section.title) +
+  const notes = noteColumn ? { label: noteColumn[1], values: page.map(row => row[noteColumn[0]]) } : null;
+  return table(headers, visible, section.title, notes) +
     (pages > 1 ? '<div class="pager"><span>' + (start + 1) + '–' + Math.min(rows.length, start + PAGE) + ' of ' + rows.length + '</span><div>' +
       '<button class="button" type="button" data-detail-page="' + index + ':-1"' + (settings.page > 1 ? '' : ' disabled') + '>Previous</button>' +
       '<button class="button" type="button" data-detail-page="' + index + ':1"' + (settings.page < pages ? '' : ' disabled') + '>Next</button></div></div>' : '');

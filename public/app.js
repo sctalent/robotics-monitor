@@ -1,7 +1,7 @@
 // Router and refresh loop. Routes: #overview, #events, #sn/<netuid>/<section>/<param>.
 import { watchBlocks } from './lib/live.js';
 import { load, setRenderer, state } from './lib/store.js';
-import { SUBNETS, subnetByNetuid, tabsOf } from './lib/subnets.js';
+import { isRobotics, SUBNETS, subnetByNetuid, tabsOf } from './lib/subnets.js';
 import { escape, icon } from './lib/ui.js';
 import { eventsView, notifyNewAlerts } from './views/events.js';
 import { overviewView } from './views/overview.js';
@@ -34,12 +34,10 @@ function title(route) {
 
 function navigation(route) {
   for (const item of document.querySelectorAll('[data-nav]')) {
-    const target = item.dataset.nav;
-    const current = target === route.page || (route.page === 'subnet' && target === 'sn' + route.netuid);
+    const current = item.dataset.nav === route.page;
     if (current) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
   }
-  $('breadcrumb').textContent = title(route);
-  $('mobile-subnet').value = route.netuid || '';
+  $('subnet-picker').value = route.netuid || '';
   document.title = (route.page === 'overview' ? '' : title(route) + ' · ') + 'Robotics Subnets Monitor';
 }
 
@@ -96,12 +94,24 @@ function refresh(force) {
 }
 
 setRenderer(render);
-$('subnet-nav').innerHTML = SUBNETS.map(subnet => '<a href="#sn/' + subnet.netuid + '" data-nav="sn' + subnet.netuid + '"><span class="nav-id">SN' + subnet.netuid +
-  '</span>' + escape(subnet.name) + '</a>').join('');
-$('mobile-subnet').insertAdjacentHTML('beforeend', SUBNETS.map(subnet =>
-  '<option value="' + subnet.netuid + '">SN' + subnet.netuid + ' · ' + escape(subnet.short) + '</option>').join(''));
-$('mobile-subnet').addEventListener('change', event => {
-  if (event.target.value) location.hash = '#sn/' + event.target.value;
+for (const [label, robotics] of [['Robotics', true], ['Also watched', false]]) {
+  const options = SUBNETS.filter(subnet => isRobotics(subnet) === robotics).map(subnet =>
+    '<option value="' + subnet.netuid + '">' + escape(subnet.name) + ' · SN' + subnet.netuid + '</option>').join('');
+  $('subnet-picker').insertAdjacentHTML('beforeend', '<optgroup label="' + label + '">' + options + '</optgroup>');
+}
+$('subnet-picker').addEventListener('change', event => {
+  const subnet = subnetByNetuid(event.target.value);
+  if (!subnet) {
+    event.target.value = state.route.netuid || '';
+    return;
+  }
+  const section = tabsOf(subnet).some(([id]) => id === state.route.section) ? state.route.section : 'competitions';
+  location.hash = '#sn/' + subnet.netuid + '/' + section;
+});
+document.querySelector('.skip').addEventListener('click', event => {
+  event.preventDefault();
+  $('view').focus();
+  $('view').scrollIntoView();
 });
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 $('refresh').addEventListener('click', () => { refresh(true); pollChain(); });

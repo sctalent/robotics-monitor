@@ -74,17 +74,22 @@ export function badges(labels) {
   return '<div class="badge-list">' + [...new Set(labels)].map(item => badge(item)).join('') + '</div>';
 }
 
-export function table(headers, rows, label = 'Results') {
+export function table(headers, rows, label = 'Results', rowNotes = null) {
   const labels = headers.map(item => escape(Array.isArray(item) ? item[0] : item));
-  const width = headers.length >= 8 ? 'wide' : headers.length >= 4 ? 'medium' : 'narrow';
+  const width = headers.length > 10 ? 'wide' : headers.length >= 8 ? 'comparison' : headers.length >= 4 ? 'medium' : 'narrow';
   return '<div class="table-wrap"><table class="field-table field-table-' + width + '" role="table" aria-label="' + escape(label) +
     '"><thead role="rowgroup"><tr role="row">' +
     headers.map((item, index) => '<th scope="col" role="columnheader"' + (Array.isArray(item) ? ' class="numeric"' : '') +
       '>' + labels[index] + '</th>').join('') +
-    '</tr></thead><tbody role="rowgroup">' + rows.map(cells => '<tr role="row">' + cells.map((item, index) =>
-    '<td role="cell"' + (Array.isArray(item) ? ' class="numeric"' : '') + '><span class="field-label" aria-hidden="true">' +
-    labels[index] + '</span><div class="field-value">' + (Array.isArray(item) ? item[0] : item) + '</div></td>').join('') +
-    '</tr>').join('') + '</tbody></table></div>';
+    '</tr></thead><tbody role="rowgroup">' + rows.map((cells, rowIndex) => {
+      const note = rowNotes?.values[rowIndex];
+      const fields = cells.map((item, index) => '<td role="cell"' + (Array.isArray(item) ? ' class="numeric"' : '') +
+        '><span class="field-label" aria-hidden="true">' + labels[index] + '</span><div class="field-value">' +
+        (Array.isArray(item) ? item[0] : item) + '</div></td>').join('');
+      const continuation = note ? '<tr class="field-note-row" role="row"><td role="cell" colspan="' + headers.length +
+        '"><div class="field-note"><strong>' + escape(rowNotes.label) + '</strong> ' + escape(note) + '</div></td></tr>' : '';
+      return '<tr role="row">' + fields + '</tr>' + continuation;
+    }).join('') + '</tbody></table></div>';
 }
 
 const EXPLORER = 'https://bittensor.ai/explorer/account/';
