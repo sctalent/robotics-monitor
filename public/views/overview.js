@@ -1,7 +1,7 @@
 // Home: every followed subnet side by side (robotics first, then the ones watched alongside), what changed, and what comes next.
 import { isRobotics, SUBNETS } from '../lib/subnets.js';
 import { chainIsLive, chainOf, overview, state, STATIC } from '../lib/store.js';
-import { badge, date, empty, escape, link, relative, share, tao, when } from '../lib/ui.js';
+import { badge, date, empty, escape, link, relative, share, table, tao, when } from '../lib/ui.js';
 import { eventList, healthState, isOpen, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
 import { competitionStatus } from '../lib/competitions.js';
 import { dailyAllocation, taoText } from '../lib/money.js';
@@ -89,23 +89,22 @@ function comparison(subnets) {
     const discord = state.data.discord?.data?.[subnet.netuid];
     const github = state.data['github-' + meta?.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
     const top = chain.topOperators?.[0];
-    return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta?.name || subnet.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>') + '</td>' +
-      '<td class="numeric">' + open + ' / ' + subnet.competitions.length + '</td>' +
-      '<td class="numeric">' + share(chain.emissionShare) + '</td>' +
-      '<td class="numeric">' + taoText(minerTaoPerDay(chain)) + '</td>' +
-      '<td class="numeric">' + taoText(allocation.withheld) + '</td><td class="numeric">' + taoText(allocation.validator) + '</td><td class="numeric">' + taoText(allocation.owner) + '</td>' +
-      '<td class="numeric">' + (Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—') + '</td>' +
-      '<td class="numeric">' + tao(chain.registrationCost) + '</td>' +
-      '<td class="numeric">' + (chain.earningMiners ?? '—') + ' / ' + (chain.uids ?? '—') + '</td>' +
-      '<td class="numeric">' + (chain.earningColdkeys ?? '—') + '</td>' +
-      '<td class="numeric">' + (top?.share != null ? share(top.share) : '—') + '</td>' +
-      '<td>' + (discord?.stats?.lastMessageAt ? when(discord.stats.lastMessageAt) : '—') + '</td>' +
-      '<td>' + (github ? when(github.date) : '—') + '</td>' +
-      '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
-  }).join('');
-  return '<div class="table-note">Reward budgets are TAO-equivalent estimates at each subnet’s displayed on-chain quote, before swap costs. Pool injection is actual TAO liquidity. Validator budgets include stakers.</div><div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Running / listed</th>' +
-    '<th class="numeric" title="TAO injected into the pool, as a share of all TAO emitted per block">Injected share</th><th class="numeric">Miner TAO-eq / day</th><th class="numeric">Withheld TAO-eq / day</th><th class="numeric">Validator TAO-eq / day</th><th class="numeric">Owner TAO-eq / day</th><th class="numeric">Token price (TAO)</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
-    '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+    return [
+      '<a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' +
+        escape(meta?.name || subnet.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>'),
+      [open + ' / ' + subnet.competitions.length], [share(chain.emissionShare)], [taoText(minerTaoPerDay(chain))],
+      [taoText(allocation.withheld)], [taoText(allocation.validator)], [taoText(allocation.owner)],
+      [Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—'], [tao(chain.registrationCost)],
+      [(chain.earningMiners ?? '—') + ' / ' + (chain.uids ?? '—')], [chain.earningColdkeys ?? '—'], [share(top?.share)],
+      discord?.stats?.lastMessageAt ? when(discord.stats.lastMessageAt) : '—', github ? when(github.date) : '—',
+      badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]),
+    ];
+  });
+  const headers = ['Subnet', ['Running / listed'], ['Injected share'], ['Miner TAO-eq / day'], ['Withheld TAO-eq / day'],
+    ['Validator TAO-eq / day'], ['Owner TAO-eq / day'], ['Token price (TAO)'], ['Register'], ['Earning miners / UIDs'],
+    ['Earning coldkeys'], ['Top operator'], 'Last Discord', 'Last code change', 'Sources'];
+  return '<div class="table-note">Reward budgets are TAO-equivalent estimates at each subnet’s displayed on-chain quote, before swap costs. ' +
+    'Pool injection is actual TAO liquidity. Validator budgets include stakers.</div>' + table(headers, rows, 'Subnet comparison');
 }
 
 function upcoming(subnets) {

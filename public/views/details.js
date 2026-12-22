@@ -2,7 +2,7 @@
 // as sections (facts or tables with typed columns), so every subnet's extra tabs use this one renderer.
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, note, state, unavailable } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, link, number, relative, timestamp } from '../lib/ui.js';
+import { badge, date, empty, escape, keyCell, link, number, relative, table, timestamp } from '../lib/ui.js';
 import { roleBadge } from './common.js';
 import { competitionChoices, competitionSections } from '../lib/competitions.js';
 import { overviewOf } from '../lib/store.js';
@@ -26,8 +26,8 @@ function cell(kind, value) {
     case 'date': case 'timestamp': return '<time class="nowrap" datetime="' + escape(value) + '" title="' + escape(relative(value)) + '">' + escape(timestamp(value)) + '</time>';
     case 'badge': return badge(value);
     case 'link': return value.href ? link(value.href, value.text || value.href, 'detail-link') : escape(value.text || '');
-    case 'mono': return '<span class="mono clip" title="' + escape(value) + '">' + escape(value) + '</span>';
-    default: return '<span class="clip-text" title="' + escape(value) + '">' + escape(value) + '</span>';
+    case 'mono': return '<span class="mono">' + escape(value) + '</span>';
+    default: return String(value).length > 96 ? '<span class="field-prose">' + escape(value) + '</span>' : escape(value);
   }
 }
 
@@ -44,10 +44,12 @@ function tableBody(section, index) {
   const pages = Math.max(1, Math.ceil(rows.length / PAGE));
   settings.page = Math.min(Math.max(1, settings.page), pages);
   const start = (settings.page - 1) * PAGE;
-  const head = section.columns.map(([, label, kind]) => '<th scope="col"' + (NUMERIC.has(kind) ? ' class="numeric"' : '') + '>' + escape(label) + '</th>').join('');
-  const body = rows.slice(start, start + PAGE).map(row => '<tr>' + section.columns.map(([key, , kind]) =>
-    '<td' + (NUMERIC.has(kind) ? ' class="numeric"' : '') + '>' + cell(kind, row[key]) + '</td>').join('') + '</tr>').join('');
-  return '<div class="table-wrap" tabindex="0" role="region" aria-label="' + escape(section.title) + '"><table><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
+  const headers = section.columns.map(([, label, kind]) => NUMERIC.has(kind) ? [label] : label);
+  const visible = rows.slice(start, start + PAGE).map(row => section.columns.map(([key, , kind]) => {
+    const value = cell(kind, row[key]);
+    return NUMERIC.has(kind) ? [value] : value;
+  }));
+  return table(headers, visible, section.title) +
     (pages > 1 ? '<div class="pager"><span>' + (start + 1) + '–' + Math.min(rows.length, start + PAGE) + ' of ' + rows.length + '</span><div>' +
       '<button class="button" type="button" data-detail-page="' + index + ':-1"' + (settings.page > 1 ? '' : ' disabled') + '>Previous</button>' +
       '<button class="button" type="button" data-detail-page="' + index + ':1"' + (settings.page < pages ? '' : ' disabled') + '>Next</button></div></div>' : '');

@@ -74,11 +74,17 @@ export function badges(labels) {
   return '<div class="badge-list">' + [...new Set(labels)].map(item => badge(item)).join('') + '</div>';
 }
 
-export function table(headers, rows) {
-  return '<div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable results"><table><thead><tr>' +
-    headers.map(item => '<th scope="col"' + (Array.isArray(item) ? ' class="numeric"' : '') + '>' + escape(Array.isArray(item) ? item[0] : item) + '</th>').join('') +
-    '</tr></thead><tbody>' + rows.map(cells => '<tr>' + cells.map(item => '<td' + (Array.isArray(item) ? ' class="numeric"' : '') + '>' +
-      (Array.isArray(item) ? item[0] : item) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+export function table(headers, rows, label = 'Results') {
+  const labels = headers.map(item => escape(Array.isArray(item) ? item[0] : item));
+  const width = headers.length >= 8 ? 'wide' : headers.length >= 4 ? 'medium' : 'narrow';
+  return '<div class="table-wrap"><table class="field-table field-table-' + width + '" role="table" aria-label="' + escape(label) +
+    '"><thead role="rowgroup"><tr role="row">' +
+    headers.map((item, index) => '<th scope="col" role="columnheader"' + (Array.isArray(item) ? ' class="numeric"' : '') +
+      '>' + labels[index] + '</th>').join('') +
+    '</tr></thead><tbody role="rowgroup">' + rows.map(cells => '<tr role="row">' + cells.map((item, index) =>
+    '<td role="cell"' + (Array.isArray(item) ? ' class="numeric"' : '') + '><span class="field-label" aria-hidden="true">' +
+    labels[index] + '</span><div class="field-value">' + (Array.isArray(item) ? item[0] : item) + '</div></td>').join('') +
+    '</tr>').join('') + '</tbody></table></div>';
 }
 
 const EXPLORER = 'https://bittensor.ai/explorer/account/';
