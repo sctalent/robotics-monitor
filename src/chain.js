@@ -220,6 +220,7 @@ function chainSummary(economy, graph, { flow, split, prices, pricedAt = null, pr
     validatorPermits: graph ? neurons.filter(row => row.validator_permit).length : null,
     earningMiners: graph ? earning.length : null,
     earningColdkeys: graph ? operators.size : null,
+    alphaOutPerDay: alphaOut == null ? null : alphaOut * BLOCKS_PER_DAY,
     minerPoolPerDay, minerBurnedFraction: finite(economy?.miner_burned_fraction),
     burnUids: mining.filter(row => row.is_burn_uid).map(row => row.uid),
     burnUidShare: graph ? mining.reduce((sum, row) => sum + (row.is_burn_uid ? row.mining_share : 0), 0) : null,

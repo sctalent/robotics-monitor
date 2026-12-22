@@ -1,21 +1,23 @@
 import { historySeries, historyWindow, inWindow, openingAt, seriesSegments } from '../lib/history.js';
 import { overviewOf, state } from '../lib/store.js';
-import { badge, empty, escape, link, number, spotFormat, switcher, table, tao, timestamp } from '../lib/ui.js';
+import { badge, empty, escape, link, number, spotFormat, switcher, table, timestamp } from '../lib/ui.js';
 import { isOpen, leadCompetition } from './common.js';
+import { alphaToTao, taoText } from '../lib/money.js';
+import { quoteOf, valuationNote } from '../lib/valuation.js';
 
 const DAY = 86_400_000;
-const shortDate = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short' });
+const shortDate = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 const shortTime = new Intl.DateTimeFormat(undefined, { timeZone: 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const localDate = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const localTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
 const token = value => Number.isFinite(value) ? spotFormat.format(value) + ' τ' : '—';
 const count = value => Number.isFinite(value) ? number.format(value) : '—';
-const alpha = value => Number.isFinite(value) ? tao(value).replace(' τ', ' α') : '—';
+
 
 const METRICS = {
   price: { label: 'Alpha price', feed: 'price', format: token, note: 'UTC daily closing trade price in TAO' },
   uids: { label: 'Registered UIDs', feed: 'metagraph', format: count, note: 'Daily metagraph count of registered UIDs' },
-  epochEmission: { label: 'Epoch emission', feed: 'metagraph', format: alpha, note: 'Daily metagraph reading of total alpha emission per epoch' },
+  epochEmission: { label: 'Epoch emission (TAO-eq)', feed: 'metagraph', format: taoText, note: 'Historical token emission per epoch valued at the displayed on-chain quote' },
 };
 const RANGES = [['auto', 'Challenge window'], ['7', 'Last 7 days'], ['30', 'Last 30 days']];
 const METRIC_OPTIONS = Object.entries(METRICS).map(([id, metric]) => [id, metric.label]);
@@ -71,18 +73,19 @@ function seriesChart(points, window, milestones, metric) {
     '</div></div></figure>';
 }
 
-function historyChart(feed, error, metricId, window, milestones) {
+function historyChart(feed, error, metricId, window, milestones, netuid) {
   const metric = METRICS[metricId];
   const rows = feed?.data?.[metric.feed];
-  const points = historySeries(rows, metricId, window);
+  const source = historySeries(rows, metricId, window);
+  const points = metricId === 'epochEmission' ? source.map(point => ({ ...point, value: alphaToTao(point.value, quoteOf(netuid)) })).filter(point => Number.isFinite(point.value)) : source;
   if (!points.length) {
-    return empty(error || (!feed ? 'Loading daily chain history…' : rows == null ? 'This history source is unavailable.' : 'No daily readings in this window.'));
+    return empty(error || (metricId === 'epochEmission' && !quoteOf(netuid) ? 'A main-chain quote is needed to value emission history in TAO.' : !feed ? 'Loading daily chain history…' : rows == null ? 'This history source is unavailable.' : 'No daily readings in this window.'));
   }
   const last = points.at(-1);
   return (error ? '<div class="notice">' + escape(error) + ' Showing the last response.</div>' : '') +
     '<div class="history-chart-head"><strong>' + escape(metric.format(last.value)) + '</strong><span>' +
     escape('Latest chart reading · ' + shortDate.format(last.at) + ' UTC') + '</span></div>' +
-    seriesChart(points, window, milestones, metric) +
+    seriesChart(points, window, milestones, metric) + (metricId === 'epochEmission' ? valuationNote(netuid, true) : '') +
     '<div class="history-chart-note">' + [escape(metric.note), escape(points.length + (points.length === 1 ? ' reading' : ' readings') +
       ' · ' + shortDate.format(points[0].at) + (points.length > 1 ? '–' + shortDate.format(last.at) : '') + ' UTC'),
       milestones.length ? '<span class="history-chart-key">Scheduled milestone</span>' : ''].filter(Boolean).join('<span aria-hidden="true"> · </span>') +
@@ -177,7 +180,8 @@ export function mountHistory(root, netuid, competitionId = null) {
     const eventError = state.errors['history-events'];
     const archive = state.data['history-events'];
     const recent = state.data.events;
-    const inputs = [subnet, competition, view.range, view.metric, view.limit, feed, error, eventError, archive, recent, Math.floor(now / 60_000)];
+    const quote = quoteOf(netuid);
+    const inputs = [quote?.price, quote?.block, quote?.at, subnet, competition, view.range, view.metric, view.limit, feed, error, eventError, archive, recent, Math.floor(now / 60_000)];
     if (view.inputs?.every((value, index) => value === inputs[index])) return;
     view.inputs = inputs;
 
@@ -198,7 +202,7 @@ export function mountHistory(root, netuid, competitionId = null) {
       .filter(step => inWindow(step.at, window));
     const chart = $('chart');
     const readingsOpen = chart.querySelector('details')?.open;
-    replaceIfChanged(chart, historyChart(feed, error, view.metric, window, milestones));
+    replaceIfChanged(chart, historyChart(feed, error, view.metric, window, milestones, netuid));
     if (readingsOpen && chart.querySelector('details')) chart.querySelector('details').open = true;
     const events = historyEvents(archive, recent, window, netuid, feed?.data?.registeredAt);
     replaceIfChanged($('timeline'), timeline(milestones, events, archive, recent, window, view.limit, eventError));

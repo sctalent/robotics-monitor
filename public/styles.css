@@ -353,6 +353,9 @@ tbody tr:hover { background: #fbfaff; }
 .competition-picker label { font-size: 13px; font-weight: 700; }
 .competition-picker select { flex: 1 1 260px; min-width: 0; max-width: 100%; font-size: 13px; text-overflow: ellipsis; }
 .competition-summary summary { padding: 12px 19px; color: var(--accent-dark); cursor: pointer; font-size: 13px; }
+.allocation-details { border: 1px solid var(--border); border-radius: 9px; background: var(--surface, white); margin-block: 10px; overflow: hidden; }
+.allocation-details summary { padding: 11px 18px; color: var(--accent-dark); font-size: 13px; font-weight: 700; cursor: pointer; }
+.money { font-variant-numeric: tabular-nums; white-space: nowrap; }
 #competition-summary { max-height: 340px; overflow: auto; }
 .competition-link { border: 0; padding: 0; background: transparent; color: var(--accent-dark); font: inherit; text-align: left; cursor: pointer; }
 .competition-link:hover { text-decoration: underline; }

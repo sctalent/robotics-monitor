@@ -3,6 +3,8 @@
 import { graphOf, load as loadFeed, note, state, unavailable } from '../lib/store.js';
 import { amt, badge, date, empty, escape, icon, keyCell, link, number, pager, pct, table, toAlpha } from '../lib/ui.js';
 import { identityFor, roleBadge } from './common.js';
+import { alphaToTao, taoText } from '../lib/money.js';
+import { alphaTao, quoteOf, valuationNote } from '../lib/valuation.js';
 
 const OP = 'https://openroboto.ai/';
 const TRACKS = [
@@ -212,29 +214,29 @@ const payouts = {
         if (new Date(transfer.observedAt) > new Date(group.observedAt)) Object.assign(group, transfer);
       }
     }
-    const senders = groups.size ? table(['Current UID', 'Role', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (α)'], 'Latest verified transfer'], [...groups.values()].map(group => {
+    const senders = groups.size ? table(['Current UID', 'Role', 'Sending coldkey', 'Staking hotkey', ['Last-epoch emission (TAO-eq)'], 'Latest verified transfer'], [...groups.values()].map(group => {
       const row = current(group.hotkey);
-      return [row ? '<strong>#' + row.uid + '</strong>' : '—', roleBadge(identityFor(80, group.hotkey)?.roles), keyCell(group.coldkey), keyCell(group.hotkey), [amt(row?.emission_tao)],
-        link('https://api.metagraph.sh/api/v1/extrinsics/' + group.hash, amt(group.amount) + ' α ↗', 'detail-link') +
+      return [row ? '<strong>#' + row.uid + '</strong>' : '—', roleBadge(identityFor(80, group.hotkey)?.roles), keyCell(group.coldkey), keyCell(group.hotkey), [alphaTao(row?.emission_tao, 80)],
+        link('https://api.metagraph.sh/api/v1/extrinsics/' + group.hash, taoText(alphaToTao(group.amount, quoteOf(80))) + ' ↗', 'detail-link') +
         '<small class="detail-label">' + date(group.observedAt) + ' · Seasons ' + [...group.pools].join(', ') + '</small>'];
     })) : empty('Checking settlement transfers against chain records…');
-    const history = table(['Historical UID', 'Prize pool', 'Coldkey', 'Hotkey', ['Epoch emission (α)'], 'Current UID'], HISTORICAL_POOLS.map(pool => {
+    const history = table(['Historical UID', 'Prize pool', 'Coldkey', 'Hotkey', ['Epoch emission (TAO-eq)'], 'Current UID'], HISTORICAL_POOLS.map(pool => {
       const row = current(pool.hotkey);
-      return ['<strong>#' + pool.uid + '</strong>', escape(pool.track), keyCell(pool.coldkey), keyCell(pool.hotkey), [amt(pool.emission)], row ? '#' + row.uid : 'Unregistered'];
+      return ['<strong>#' + pool.uid + '</strong>', escape(pool.track), keyCell(pool.coldkey), keyCell(pool.hotkey), [alphaTao(pool.emission, 80)], row ? '#' + row.uid : 'Unregistered'];
     }));
     body.innerHTML = note('sn80-settlements') + '<div class="panel-heading"><div><h2>Distributor wallets and payouts</h2><p>Transfer sources verified from published settlement transactions.</p></div></div>' +
-      senders + '<h3 class="split-heading">Historical distributor UIDs</h3><div class="table-note">Finney block #9,019,052 · ' +
+      valuationNote(80, true) + senders + '<h3 class="split-heading">Historical distributor UIDs</h3><div class="table-note">Finney block #9,019,052 · ' +
       link('https://api.metagraph.sh/api/v1/blocks/9019052', 'Chain block ↗') + '</div>' + history +
       pools.map(pool => {
         const key = 'sn80-settlement-' + pool.competition_id;
         const plans = state.data[key]?.data?.plans || [];
-        const results = plans.length ? table(['Recipient UID', 'Role', 'Recipient coldkey', 'Plan', 'Status', ['Paid (α)'], ['Remaining (α)']], plans.map(plan => [
+        const results = plans.length ? table(['Recipient UID', 'Role', 'Recipient coldkey', 'Plan', 'Status', ['Paid (TAO-eq)'], ['Remaining (TAO-eq)']], plans.map(plan => [
           current(plan.recipient_hotkey) ? '#' + current(plan.recipient_hotkey).uid : '—', roleBadge(identityFor(80, plan.recipient_hotkey)?.roles), keyCell(plan.recipient_coldkey),
           escape(({ champion_120d: 'Champion · 120 days', qualified_30d: 'Qualified · 30 days' })[plan.kind] || plan.kind), badge(plan.status),
-          [amt(toAlpha(plan.paid_rao))], [amt(toAlpha(plan.remaining_rao))],
+          [alphaTao(toAlpha(plan.paid_rao), 80)], [alphaTao(toAlpha(plan.remaining_rao), 80)],
         ])) : unavailable(key, state.data[key] ? 'No payout plans are listed for this season.' : 'Loading payout plans…');
-        return '<h3 class="split-heading">' + escape(pool.season_label) + ' ' + badge(pool.status) + '</h3><div class="table-note">Published pool ' + amt(toAlpha(pool.pool_total_rao)) +
-          ' α · ' + link('https://api.openroboto.ai/api/v1/settlements/' + pool.competition_id, 'OpenRoboto settlement ↗') + '</div>' + note(key) + results;
+        return '<h3 class="split-heading">' + escape(pool.season_label) + ' ' + badge(pool.status) + '</h3><div class="table-note">Published pool ' + alphaTao(toAlpha(pool.pool_total_rao), 80) +
+          ' · ' + link('https://api.openroboto.ai/api/v1/settlements/' + pool.competition_id, 'OpenRoboto settlement ↗') + '</div>' + note(key) + results;
       }).join('');
   },
 };

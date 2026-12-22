@@ -1,18 +1,22 @@
 import { competitionChoices, competitionSections, competitionStatus, podiumShares, selectCompetition } from '../lib/competitions.js';
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, load as loadFeed, note, overviewOf, state } from '../lib/store.js';
-import { amt, badge, date, empty, escape, keyCell, number, share, table } from '../lib/ui.js';
+import { badge, date, empty, escape, keyCell, number, share, table } from '../lib/ui.js';
 import { competitionBlock, who } from './common.js';
 import { bindDetails, renderDetailSections } from './details.js';
+import { alphaToTao, dailyAllocation, taoText } from '../lib/money.js';
+import { quoteOf, valuationNote } from '../lib/valuation.js';
 
 const count = value => Number.isFinite(value) ? number.format(value) : 'Not published';
 
-function emission(item) {
+function emission(item, netuid) {
   const rewards = item.rewards || {};
-  if (Number.isFinite(rewards.dailyAlpha)) return amt(rewards.dailyAlpha) + ' α / day (reported)';
-  if (Number.isFinite(rewards.targetShare)) return share(rewards.targetShare) + ' target miner share';
-  if (Number.isFinite(rewards.configuredShare)) return share(rewards.configuredShare) + ' configured miner share';
-  if (Number.isFinite(rewards.poolAlpha)) return amt(rewards.poolAlpha) + ' α season pool';
+  const quote = quoteOf(netuid);
+  const gross = dailyAllocation(chainOf(netuid)).minerGross;
+  if (Number.isFinite(rewards.dailyAlpha)) return taoText(alphaToTao(rewards.dailyAlpha, quote)) + ' / day (reported)';
+  if (Number.isFinite(rewards.targetShare)) return taoText(gross == null ? null : gross * rewards.targetShare) + ' / day (target)';
+  if (Number.isFinite(rewards.configuredShare)) return taoText(gross == null ? null : gross * rewards.configuredShare) + ' / day (configured)';
+  if (Number.isFinite(rewards.poolAlpha)) return taoText(alphaToTao(rewards.poolAlpha, quote)) + ' season pool';
   return 'Not published per competition';
 }
 
@@ -57,20 +61,21 @@ function openRobotoResults(item) {
   return sections;
 }
 
-function rewardDetail(item) {
+function rewardDetail(item, netuid) {
   const rewards = item.rewards || {};
   const shares = podiumShares(rewards.podiumSplit);
   const facts = [
-    ['Competition emission / allocation', emission(item)],
-    ...(Number.isFinite(rewards.totalAlpha) ? [['Reported total earnings', amt(rewards.totalAlpha) + ' α']] : []),
-    ...(Number.isFinite(rewards.poolAlpha) ? [['Published season pool', amt(rewards.poolAlpha) + ' α']] : []),
+    ['Competition emission / allocation', emission(item, netuid)],
+    ...(Number.isFinite(rewards.totalAlpha) ? [['Reported total earnings at this quote', taoText(alphaToTao(rewards.totalAlpha, quoteOf(netuid)))]] : []),
+    ...(Number.isFinite(rewards.poolAlpha) ? [['Published season pool at this quote', taoText(alphaToTao(rewards.poolAlpha, quoteOf(netuid)))]] : []),
     ...(rewards.status ? [['Reward status', rewards.status]] : []),
     ...(shares.length ? [['Podium split', shares.map(share).join(' / ')]] : []),
-    ...(Number.isFinite(rewards.leaderShare) ? [['Configured leader bonus', share(rewards.leaderShare) + ' of miner emissions']] : []),
+    ...(Number.isFinite(rewards.leaderShare) ? [['Leader bonus when eligible', taoText(dailyAllocation(chainOf(netuid)).minerGross == null ? null :
+      dailyAllocation(chainOf(netuid)).minerGross * rewards.leaderShare) + ' / day (' + share(rewards.leaderShare) + ')']] : []),
   ];
   return '<h3 class="split-heading">Competition rewards</h3>' + table(['Figure', 'Published value'], facts.map(([label, value]) => [escape(label), escape(value)])) +
     '<div class="table-note">' + escape(rewards.note || 'A separate emission amount is not published for this competition.') +
-    ' Subnet totals above cover every competition and other subnet programs.</div>';
+    ' Subnet totals above cover every competition and other subnet programs.</div>' + valuationNote(netuid, true);
 }
 
 export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
@@ -111,19 +116,20 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
     }
     const graph = graphOf(meta.netuid);
     const owner = chainOf(meta.netuid).ownerHotkey;
+    const quote = quoteOf(meta.netuid);
     const fill = entry => matchIdentity(entry, graph, owner);
     const inputs = [subnet, feed, graph, owner, selected, state.errors['details-' + meta.netuid], state.data['sn80-tracks'],
       state.data['sn80-submissions-' + selected], state.data['sn80-season-' + selected], state.data['sn80-settlements'],
-      state.errors['sn80-submissions-' + selected], state.errors['sn80-season-' + selected]];
+      state.errors['sn80-submissions-' + selected], state.errors['sn80-season-' + selected], quote?.price, quote?.block, quote?.at];
     if (!last?.every((value, i) => value === inputs[i])) {
       last = inputs;
       $('notice').innerHTML = (subnet?.staleCompetitions ? '<div class="notice">Competition data is delayed. Showing the last good results.</div>' : '') +
         (subnet?.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') + note('details-' + meta.netuid) +
         (!feed && state.errors['details-' + meta.netuid] ? '<div class="notice">' + escape(state.errors['details-' + meta.netuid]) + '</div>' : '') +
         (meta.netuid === 80 ? note('sn80-submissions-' + selected) + note('sn80-season-' + selected) : '');
-      $('summary').innerHTML = choices.length ? table(['Competition', 'Status', ['Submissions'], 'Leader', 'Emission / allocation'], choices.map(row => [
+      $('summary').innerHTML = choices.length ? table(['Competition', 'Status', ['Submissions'], 'Leader', 'Emission / allocation (TAO-eq)'], choices.map(row => [
         '<button class="competition-link" type="button" data-pick-competition="' + escape(row.id) + '">' + escape(row.name) + '</button>',
-        badge(competitionStatus(row)), [count(row.entries)], who(fill(row.champion)), escape(emission(row)),
+        badge(competitionStatus(row)), [count(row.entries)], who(fill(row.champion)), escape(emission(row, meta.netuid)),
       ])) : empty(subnet ? 'No public competitions are listed for this subnet.' : 'Loading competitions…');
       const select = $('select');
       select.innerHTML = choices.map(row => '<option value="' + escape(row.id) + '">' + escape(row.name + ' · ' + competitionStatus(row)) + '</option>').join('');
@@ -134,7 +140,7 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
         ' · Submissions: ' + count(item.entries) + (item.entryCounts ? ' · ' + Object.entries(item.entryCounts).filter(([, n]) => Number.isFinite(n))
           .map(([name, n]) => number.format(n) + ' ' + name.replace(/[A-Z]/g, char => ' ' + char.toLowerCase()).replaceAll('_', ' ')).join(' · ') : '') + '</div>' +
         competitionBlock({ ...item, champion: fill(item.champion), leaders: item.leaders?.map(fill) }) : '';
-      $('rewards').innerHTML = item ? rewardDetail(item) : '';
+      $('rewards').innerHTML = item ? rewardDetail(item, meta.netuid) : '';
       const current = item && !/finished|completed|archived|closed|ended/i.test(competitionStatus(item));
       let sections = item ? competitionSections(feed?.data?.tabs, selected).filter(section => section.rows.length || (current && /submissions/i.test(section.title))) : [];
       if (meta.netuid === 80 && item) sections = openRobotoResults(item);

@@ -1,6 +1,11 @@
 // Competition identities come from adapters, never from a miner's current subnet-wide earnings.
 const ENDED = /^(finished|ended|completed?|archived|closed|retired|stale|expired|cancelled)$/i;
 
+export function competitionIsRunning(item) {
+  return !item.testMode && !ENDED.test(item.stage || '') && !ENDED.test(item.status || '') &&
+    !/^(upcoming|pending|scheduled|planned|announced|draft)$/i.test(item.stage || item.status || '');
+}
+
 export function competitionStatus(item) {
   if (item.testMode) return 'Test mode';
   if (ENDED.test(item.stage || '')) return item.stage;

@@ -2,15 +2,16 @@
 import { matchIdentity } from '../lib/roles.js';
 import { chainIsLive, chainOf, graphOf } from '../lib/store.js';
 import { badge, date, empty, escape, keyCell, link, relative, score, short, table, timestamp, when } from '../lib/ui.js';
+import { competitionIsRunning } from '../lib/competitions.js';
+import { dailyAllocation } from '../lib/money.js';
 
 // The miners' cut of a day's alpha in TAO at the spot price: all of it, or what is left after the burn.
 export function minerPoolTaoPerDay(chain) {
-  return chain?.emissionSplit && Number.isFinite(chain.minerPoolPerDay) && Number.isFinite(chain?.price) ? chain.minerPoolPerDay * chain.price : null;
+  return dailyAllocation(chain).minerGross;
 }
 
 export function minerTaoPerDay(chain) {
-  const all = minerPoolTaoPerDay(chain);
-  return all != null && Number.isFinite(chain.minerBurnedFraction) ? all * (1 - chain.minerBurnedFraction) : null;
+  return dailyAllocation(chain).minerNet;
 }
 
 // A short "Live · block #…" or "Snapshot" marker for chain figures.
@@ -45,7 +46,7 @@ export function healthState(subnet) {
 }
 
 export function isOpen(competition) {
-  return !['completed', 'archived', 'closed', 'ended'].includes(String(competition.stage || competition.status).toLowerCase());
+  return competitionIsRunning(competition);
 }
 
 export function leadCompetition(subnet) {

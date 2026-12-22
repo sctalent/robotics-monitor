@@ -1,5 +1,5 @@
 const DAY = 86_400_000;
-const OPENING = /^(contest starts|submissions open|submit window opens|round \d+ starts)$/i;
+const OPENING = /^(contest starts|competition starts|submissions open|submit window opens|round(?: \d+)? starts)$/i;
 
 export function openingAt(competition) {
   const steps = competition?.schedule || [];

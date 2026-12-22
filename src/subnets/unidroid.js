@@ -64,18 +64,19 @@ async function readUnidroid() {
 async function readUnidroidDetails() {
   const [challenges, brains, benchmarks, datasets] = await Promise.all([
     upstream(UNIDROID + '/challenges', 'Unidroid').then(result => Array.isArray(result.data) ? result.data : result.data.challenges || []),
-    upstream(UNIDROID + '/brains', 'Unidroid').then(result => result.data, () => []),
-    upstream(UNIDROID + '/benchmarks', 'Unidroid').then(result => result.data, () => []),
-    upstream(UNIDROID + '/datasets?limit=100', 'Unidroid').then(result => result.data.items || [], () => []),
+    upstream(UNIDROID + '/brains', 'Unidroid').then(result => result.data),
+    upstream(UNIDROID + '/benchmarks', 'Unidroid').then(result => result.data),
+    upstream(UNIDROID + '/datasets?limit=100', 'Unidroid').then(result => result.data.items || []),
   ]);
   const submissions = [], validators = [], facts = [];
   for (const challenge of challenges) {
     const base = UNIDROID + '/challenges/' + encodeURIComponent(challenge.id);
     const [subs, vals, detail] = await Promise.all([
-      upstream(base + '/submissions', 'Unidroid').then(result => result.data, () => null),
-      upstream(base + '/validators', 'Unidroid').then(result => result.data, () => null),
-      upstream(base, 'Unidroid').then(result => result.data, () => null),
+      upstream(base + '/submissions', 'Unidroid').then(result => result.data),
+      upstream(base + '/validators', 'Unidroid').then(result => result.data),
+      upstream(base, 'Unidroid').then(result => result.data),
     ]);
+    if (!Array.isArray(subs?.rows) || !Array.isArray(vals?.validators) || !detail?.id) throw new Error('Unidroid returned incomplete challenge detail records.');
     for (const row of subs?.rows || []) {
       submissions.push({
         competitionId: String(challenge.id), challenge: challenge.name, id: row.submission_id, submitted: row.submitted_at, uid: row.miner?.uid ?? null, hotkey: row.miner?.hotkey || null,

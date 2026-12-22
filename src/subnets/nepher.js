@@ -67,7 +67,7 @@ async function readNepherDetails() {
     tournaments: [
       ...(cost ? [{ type: 'facts', title: 'Submission cost', note: 'The fee to submit an agent rises over the window, in TAO.',
         items: [['Fee range', cost.tao_enabled ? cost.min_tao + '–' + cost.max_tao + ' τ' : 'Off', 'over ' + cost.duration_hours + ' h'],
-          ['Alpha fee', cost.alpha_enabled ? cost.min_alpha + '–' + cost.max_alpha + ' α' : 'Off', '']] }] : []),
+          ...(cost.alpha_enabled ? [['Token fee minimum', cost.min_alpha, '', 'alpha'], ['Token fee maximum', cost.max_alpha, '', 'alpha']] : [['Token fee', 'Off', '']])] }] : []),
       { type: 'table', title: 'Tournaments', note: 'Every tournament Nepher lists, newest first. The winner is the first place once approved.',
         columns: [['name', 'Tournament', 'text'], ['type', 'Type', 'badge'], ['stage', 'Stage', 'badge'], ['contestEnd', 'Contest ends', 'date'],
           ['evaluationEnd', 'Evaluation ends', 'date'], ['rewardEnd', 'Reward ends', 'date'], ['score', 'Winning score', 'score'],

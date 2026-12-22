@@ -91,10 +91,11 @@ async function readAttuneDetails() {
         continue;
       }
       // Submissions come in pages of up to 100.
-      for (let page = 1, pages = 1; page <= pages && page <= 10; page++) {
-        const result = await upstream(base + '/submissions?per=100&page=' + page, 'Attune').then(response => response.data, () => null);
-        if (!result) break;
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        const result = await upstream(base + '/submissions?per=100&page=' + page, 'Attune').then(response => response.data);
+        if (!Array.isArray(result?.submissions)) throw new Error('Attune returned an incomplete submission list.');
         pages = result.pages || 1;
+        if (!Number.isInteger(pages) || pages > 100 || pages < 1) throw new Error('Attune submission pagination is unavailable or too large.');
         for (const row of result.submissions || []) {
           submissions.push({
             competitionId: String(leaf.id), leaf: label, id: row.id, round: row.round, hotkey: row.hotkey, uid: row.uid ?? null, status: row.status, reason: row.reason || '',

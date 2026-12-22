@@ -11,8 +11,8 @@ Site: https://sctalent.github.io/robotics-monitor/
 - **Overview** (`#overview`): a card per subnet, what changed, coming-up deadlines, and a side-by-side table.
 - **Events** (`#events`): every recorded change, filterable by subnet and kind, with optional browser notifications.
 - **One page per subnet** (`#sn/<netuid>/<section>`), with the same sections for every subnet:
-  - **Competition dashboard**: a status table and selector for individual competitions, with that competition’s submissions, ranks, leader, schedule and published rewards. Submission and results tables filter by explicit competition IDs. Available completed contests remain selectable. The subnet totals and operators cover all competitions and subnet programs; per-competition emission is shown only when published, with unknown amounts marked as unavailable. Unidroid shows pre-launch test mode, whether submissions are open, per-phase counts, podium splits and current target allocations; Apex shows reported alpha earnings per competition; OpenRoboto shows season-specific submissions, results and settlement pools. Search and pagination apply to the selected competition’s records. Below them, daily Metagraphed charts show alpha closing trade price, registered UIDs and alpha emission per epoch. The timeline shows scheduled milestones and recorded subnet events. History starts at the selected competition’s published opening, with a seven-day fallback and seven- and thirty-day overrides. The Pages build retains 90 days of events, starting with the previously published log.
-  - **Miners & emissions**: every UID or coldkey with emission per epoch and per day, in alpha and in TAO at the spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
+  - **Competition dashboard**: a status table and selector for individual competitions, with that competition’s submissions, ranks, leader, schedule and published rewards. Submission and results tables filter by explicit competition IDs. Available completed contests remain selectable. The subnet totals and operators cover all competitions and subnet programs; per-competition emission is shown only when published, with unknown amounts marked as unavailable. Unidroid shows pre-launch test mode, whether submissions are open, per-phase counts, podium splits and current target allocations; Apex shows reported competition earnings valued in TAO; OpenRoboto shows season-specific submissions, results and settlement pools. Search and pagination apply to the selected competition’s records. Below them, daily Metagraphed charts show token closing trade price in TAO, registered UIDs and epoch emission valued in TAO at the displayed on-chain quote. The timeline shows scheduled milestones and recorded subnet events. History starts at the selected competition’s published opening, with a seven-day fallback and seven- and thirty-day overrides. The Pages build retains 90 days of events, starting with the previously published log.
+  - **Miners & emissions**: every UID or coldkey with emission per epoch and per day valued in TAO at the on-chain spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
 - **Subnet-specific extras** appear only on that subnet's page. Carbon’s competition dashboard includes each board’s scores to beat, leaderboards and crown changes. Apex has **Submissions**, **Leader history** and **Completed competitions**. Its submissions and current-round standings show exact local submission times. OpenRoboto has **All seasons**, **Submissions** and **Payouts**.
@@ -58,6 +58,8 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
 | SN44 Score, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
 | SN116 Carbon | `dashboard.carbonphysics.ai/data` board index and one file per board: king, to beat, margin, standings, graded counts, crown changes. Read by the build (the files allow no browsers). |
+
+All allocation, earnings, pool, accrual and payout amounts on the page use **TAO-eq** (alpha valued at a dated, block-tagged Finney quote). Native TAO fees and liquidity injection retain TAO units. Historical amounts and emission history are explicitly revalued at the displayed quote, rather than presented as historical TAO receipts. Missing verified quotes produce “Unavailable”, not zero. Source alpha amounts remain in snapshots and conversion tooltips for auditability; ratios, ranks, scores, USD/USDC customer receipts and quoted announcements retain their own units.
 
 An open page subscribes to Finney finalized blocks. At each new head it reads emission flows, the configured split and UID roles at the same block. The overview reads all followed subnets. Subnet pages also read the full UID table. If the subscription goes quiet, the page polls after 20 seconds. Returning to a tab triggers an immediate read. During a Finney outage the page shows its last finalized reading, or indexed data from Metagraphed or a build snapshot on a fresh visit. The displayed source block identifies the reading.
 
@@ -125,6 +127,10 @@ The first run without earlier state only sets the baseline. Each workflow run pu
 | `DISCORD_MONGO_URI` | Read-only connection string for the Discord archive |
 
 Without the Telegram secrets, the alert step only logs the message. Without the Discord secret, the Announcements sections stay empty.
+
+## Review
+
+See [the 22 December 2026 monitor review](docs/monitor-review-2026-12-22.md) for field and currency changes, route coverage, verification and source limits.
 
 ## Run locally
 

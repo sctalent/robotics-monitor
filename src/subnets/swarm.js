@@ -54,8 +54,9 @@ async function readSwarmDetails() {
   const submissions = [], kings = [];
   for (const family of active) {
     const id = encodeURIComponent(family.family_id);
-    for (let page = 1; page <= 10; page++) {
+    for (let page = 1; ; page++) {
       const { data } = await upstream(SWARM + '/leaderboard?page_size=100&page=' + page + '&family_id=' + id, 'Swarm');
+      if (!Array.isArray(data?.entries)) throw new Error('Swarm returned incomplete submission records.');
       for (const row of data.entries || []) {
         submissions.push({
           competitionId: String(family.family_id), family: family.name, rank: row.rank, model: row.model_id, uid: row.uid, status: row.status, score: finite(row.benchmark_score),
@@ -65,6 +66,7 @@ async function readSwarmDetails() {
         });
       }
       if (page * 100 >= (data.total || 0)) break;
+      if (!data.entries.length || page >= 100) throw new Error('Swarm pagination ended before all submissions were read.');
     }
     const { data } = await upstream(SWARM + '/kings/active?family_id=' + id, 'Swarm');
     for (const row of data.kings || []) {

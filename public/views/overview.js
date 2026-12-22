@@ -2,7 +2,9 @@
 import { isRobotics, SUBNETS } from '../lib/subnets.js';
 import { chainIsLive, chainOf, overview, state, STATIC } from '../lib/store.js';
 import { badge, date, empty, escape, link, relative, score, share, signedShare, tao, when } from '../lib/ui.js';
-import { eventList, healthState, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
+import { eventList, healthState, isOpen, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
+import { competitionStatus } from '../lib/competitions.js';
+import { dailyAllocation, taoText } from '../lib/money.js';
 
 function subnetCard(subnet) {
   const meta = SUBNETS.find(item => item.netuid === subnet.netuid);
@@ -17,7 +19,7 @@ function subnetCard(subnet) {
     '<div class="subnet-card-top"><span class="subnet-id">SN' + subnet.netuid + '</span><strong>' + escape(meta?.name || subnet.name) + '</strong>' +
     (isRobotics(meta) ? '' : '<small class="subnet-tag" title="Watched alongside the robotics subnets">Not robotics</small>') +
     '<i class="health-dot ' + health + '" title="' + ({ ok: 'All sources responding', partial: 'Some sources failing', down: 'All sources failing' })[health] + '"></i></div>' +
-    (lead ? '<div class="subnet-lead"><span class="subnet-lead-name">' + escape(lead.name) + '</span>' + (lead.stage ? badge(lead.stage) : '') + '</div>' +
+    (lead ? '<div class="subnet-lead"><span class="subnet-lead-name">' + escape(lead.name) + '</span>' + badge(competitionStatus(lead)) + '</div>' +
       '<dl class="subnet-facts"><div><dt>Champion</dt><dd>' + (lead.champion ? who(lead.champion) + ' · ' + score(lead.champion.score) : 'None yet') + '</dd></div>' +
       '<div><dt>Next step</dt><dd>' + (step ? escape(step.label) + ' ' + when(step.at) : 'None scheduled') + '</dd></div></dl>' +
       (others > 0 ? '<small class="subnet-more">+' + others + ' more listed</small>' : '')
@@ -27,22 +29,24 @@ function subnetCard(subnet) {
     '<div><dt>α 1 d</dt><dd class="' + (chain.priceChange1d > 0 ? 'up' : chain.priceChange1d < 0 ? 'down' : '') + '">' + signedShare(chain.priceChange1d) + '</dd></div>' +
     '<div><dt>Register</dt><dd>' + tao(chain.registrationCost) + '</dd></div>' +
     '<div><dt>Miners earning</dt><dd>' + (chain.earningMiners ?? '—') + '</dd></div>' +
-    '<div><dt>Miners / day</dt><dd>' + tao(minerTaoPerDay(chain)) + '</dd></div>' +
-    '<div><dt>Pool / day</dt><dd>' + tao(Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock * 7200 : null) + '</dd></div></dl></a>';
+    '<div><dt>Miners TAO-eq / day</dt><dd>' + taoText(minerTaoPerDay(chain)) + '</dd></div>' +
+    '<div><dt>Pool TAO / day</dt><dd>' + tao(Number.isFinite(chain.taoPerBlock) ? chain.taoPerBlock * 7200 : null) + '</dd></div></dl></a>';
 }
 
 function comparison(subnets) {
   const rows = subnets.map(subnet => {
     const meta = SUBNETS.find(item => item.netuid === subnet.netuid);
     const chain = chainOf(subnet.netuid);
-    const open = subnet.competitions.filter(item => !['completed', 'archived'].includes(String(item.stage).toLowerCase())).length;
+    const open = subnet.competitions.filter(isOpen).length;
+    const allocation = dailyAllocation(chain);
     const discord = state.data.discord?.data?.[subnet.netuid];
     const github = state.data['github-' + meta?.github]?.data?.find(row => row.kind === 'commits' || row.kind === 'releases');
     const top = chain.topOperators?.[0];
     return '<tr><td><a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' + escape(meta?.name || subnet.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>') + '</td>' +
       '<td class="numeric">' + open + ' / ' + subnet.competitions.length + '</td>' +
       '<td class="numeric">' + share(chain.emissionShare) + '</td>' +
-      '<td class="numeric">' + tao(minerTaoPerDay(chain)) + '</td>' +
+      '<td class="numeric">' + taoText(minerTaoPerDay(chain)) + '</td>' +
+      '<td class="numeric">' + taoText(allocation.withheld) + '</td><td class="numeric">' + taoText(allocation.validator) + '</td><td class="numeric">' + taoText(allocation.owner) + '</td>' +
       '<td class="numeric">' + (Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—') + '</td>' +
       '<td class="numeric">' + tao(chain.registrationCost) + '</td>' +
       '<td class="numeric">' + (chain.earningMiners ?? '—') + ' / ' + (chain.uids ?? '—') + '</td>' +
@@ -52,8 +56,8 @@ function comparison(subnets) {
       '<td>' + (github ? when(github.date) : '—') + '</td>' +
       '<td>' + badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]) + '</td></tr>';
   }).join('');
-  return '<div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Open / listed</th>' +
-    '<th class="numeric" title="TAO injected into the pool, as a share of all TAO emitted per block">Injected share</th><th class="numeric" title="Projected daily miner allocation after withheld incentive, at the spot price">Miner TAO / day</th><th class="numeric">α price</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
+  return '<div class="table-note">Reward budgets are TAO-equivalent estimates at each subnet’s displayed on-chain quote, before swap costs. Pool injection is actual TAO liquidity. Validator budgets include stakers.</div><div class="table-wrap" tabindex="0" role="region" aria-label="Subnet comparison"><table><thead><tr><th>Subnet</th><th class="numeric">Running / listed</th>' +
+    '<th class="numeric" title="TAO injected into the pool, as a share of all TAO emitted per block">Injected share</th><th class="numeric">Miner TAO-eq / day</th><th class="numeric">Withheld TAO-eq / day</th><th class="numeric">Validator TAO-eq / day</th><th class="numeric">Owner TAO-eq / day</th><th class="numeric">Token price (TAO)</th><th class="numeric">Register</th><th class="numeric" title="UIDs earning mining incentive, of all registered UIDs">Earning miners / UIDs</th>' +
     '<th class="numeric">Earning coldkeys</th><th class="numeric">Top operator</th><th>Last Discord</th><th>Last code change</th><th>Sources</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
 }
 
