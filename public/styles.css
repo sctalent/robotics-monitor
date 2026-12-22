@@ -349,6 +349,15 @@ tbody tr:hover { background: #fbfaff; }
 .history-timeline-more { padding: 9px 19px; border-top: 1px solid var(--border); }
 
 .carbon-board-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 13px 19px; border-bottom: 1px solid var(--border); }
+.competition-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 19px; border-block: 1px solid var(--border); }
+.competition-picker label { font-size: 13px; font-weight: 700; }
+.competition-picker select { flex: 1 1 260px; min-width: 0; max-width: 100%; font-size: 13px; text-overflow: ellipsis; }
+.competition-summary summary { padding: 12px 19px; color: var(--accent-dark); cursor: pointer; font-size: 13px; }
+#competition-summary { max-height: 340px; overflow: auto; }
+.competition-link { border: 0; padding: 0; background: transparent; color: var(--accent-dark); font: inherit; text-align: left; cursor: pointer; }
+.competition-link:hover { text-decoration: underline; }
+.competition-state { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.subnet-total-label { padding-inline: 0; font-weight: 700; }
 .carbon-board-picker label { font-size: 13px; font-weight: 700; }
 .carbon-board-picker select { flex: 1 1 245px; min-width: 0; max-width: 450px; text-overflow: ellipsis; font-size: 13px; }
 .carbon-board-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 12px; padding: 14px 19px 10px; }

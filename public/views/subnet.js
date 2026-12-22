@@ -8,7 +8,7 @@ import {
   amt, badge, badges, date, empty, escape, icon, keyCell, link, number, pager, pct, quoteDateFormat, share,
   signedShare, spotFormat, switcher, table, tao, when,
 } from '../lib/ui.js';
-import { mountCarbonDashboard } from './carbon.js';
+import { loadCompetitionDashboard, mountCompetitionDashboard } from './competitions.js';
 import { chainSource, competitionBlock, minerPoolTaoPerDay, minerTaoPerDay } from './common.js';
 import { bindDetails, renderDetails } from './details.js';
 import { EXTRAS } from './extras.js';
@@ -299,6 +299,7 @@ function header(meta) {
   const live = chainIsLive();
   return (!live && subnet?.staleChain ? '<div class="notice">Chain sources are failing. Showing the last good chain snapshot.</div>' : '') +
     (!live && subnet?.staleEconomy ? '<div class="notice">Chain economics is failing. Price, emission share and registration are the last known values.</div>' : '') +
+    '<div class="table-note subnet-total-label">Subnet totals · all competitions and subnet programs</div>' +
     '<div class="detail-facts five">' + facts.map(([label, value, sub]) => '<div><span>' + label + '</span><strong>' + value + '</strong><small>' + escape(sub) + '</small></div>').join('') + '</div>' +
     '<div class="table-note">Configured alpha distribution · ' + escape(allocations) + '</div>' +
     '<div class="table-note chain-source">' + (live ? '<span class="live-dot"></span>' : '') + escape(chainSource(chain)) +
@@ -311,7 +312,10 @@ export const subnetView = {
     const netuid = route.netuid;
     const meta = subnetByNetuid(netuid);
     load('overview', '/api/overview', force);
-    if (route.section === 'competitions') loadHistory(load, netuid, force);
+    if (route.section === 'competitions') {
+      loadHistory(load, netuid, force);
+      loadCompetitionDashboard(load, meta, route.competitionId || route.param, force);
+    }
     if (route.section === 'miners') {
       load('price-' + netuid, '/api/price?netuid=' + netuid, force);
       load('owner-cut-' + netuid, '/api/owner-cut?netuid=' + netuid, force);
@@ -319,7 +323,7 @@ export const subnetView = {
     }
     if (route.section === 'github') load('github-' + meta.github, '/api/github?org=' + encodeURIComponent(meta.github), force);
     if (route.section === 'discord') load('discord', '/api/discord', force);
-    if (isCarbonDashboard(route) || meta.details?.some(([id]) => id === route.section)) {
+    if (meta.details?.some(([id]) => id === route.section)) {
       load('details-' + netuid, '/api/details?netuid=' + netuid, force);
     }
     EXTRAS[netuid]?.load?.(load, route, force);
@@ -336,19 +340,23 @@ export const subnetView = {
       '<div class="table-note freshness" id="freshness"></div><div id="subnet-facts"></div>' +
       '<nav class="tabs" aria-label="Subnet sections">' + tabs.map(([id, label]) => '<a href="#sn/' + meta.netuid + '/' + id + '"' +
         (id === route.section ? ' aria-current="page"' : '') + '>' +
-        escape(meta.netuid === 116 && id === 'competitions' ? 'Dashboard' : label) + '</a>').join('') + '</nav>' +
+        escape(id === 'competitions' ? 'Competition dashboard' : label) + '</a>').join('') + '</nav>' +
       '<section class="panel" id="section-body"></section>' +
       (route.section === 'competitions' ? '<div class="section-block" id="subnet-history" tabindex="-1" aria-label="Subnet history"></div>' : '');
     const body = root.querySelector('#section-body');
-    if (isCarbonDashboard(route)) {
-      route.updateCarbon = mountCarbonDashboard(body, id => {
-        route.carbonBoardId = id;
+    if (route.section === 'competitions') {
+      let initialId;
+      try { initialId = decodeURIComponent(route.param || ''); } catch { initialId = ''; }
+      route.updateCompetitions = mountCompetitionDashboard(body, meta, initialId, competition => {
+        route.competition = competition;
+        route.competitionId = competition?.id;
         route.updateHistory?.();
       });
+      body.addEventListener('competitionchange', () => this.update(route));
     }
     if (route.section === 'competitions') {
       const history = root.querySelector('#subnet-history');
-      route.updateHistory = mountHistory(history, meta.netuid, isCarbonDashboard(route) ? () => route.carbonBoardId : null);
+      route.updateHistory = mountHistory(history, meta.netuid, () => route.competition);
       root.querySelector('[data-jump-history]').addEventListener('click', () => {
         history.focus({ preventScroll: true });
         history.scrollIntoView();
@@ -388,13 +396,8 @@ export const subnetView = {
     else if (route.section === 'github') body.innerHTML = githubBody(meta);
     else if (route.section === 'discord') body.innerHTML = discordBody(meta.netuid);
     else {
-      if (route.updateCarbon) route.updateCarbon(() => competitionsBody(meta.netuid, false));
-      else body.innerHTML = competitionsBody(meta.netuid);
+      route.updateCompetitions?.(() => competitionsBody(meta.netuid, false));
       route.updateHistory?.();
     }
   },
 };
-
-function isCarbonDashboard(route) {
-  return route.netuid === 116 && route.section === 'competitions';
-}

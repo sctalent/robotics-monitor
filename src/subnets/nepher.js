@@ -39,6 +39,8 @@ async function readNepher() {
           detail: Number.isFinite(item.reward_share) ? Math.round(item.reward_share * 100) + '% of reward' : null,
         })),
         entries: null,
+        rewards: { podiumSplit: row.reward_split_ratios || null,
+          note: 'The podium split divides this tournament’s reward allocation. Per-tournament alpha emission is not published.' },
         rules: rulesOf({ task_name: row.task_name, task_version: row.task_version, task_gh: row.task_gh, eval_gh: row.eval_gh,
           tournament_type: row.tournament_type, reward_split_ratios: row.reward_split_ratios }),
         note: 'The live leaderboard needs a Nepher account. Winners appear once the tournament is decided.' +
@@ -58,7 +60,7 @@ async function readNepherDetails() {
     .sort((a, b) => (b.contest_start_time || 0) - (a.contest_start_time || 0));
   const name = row => humanize(row.task_name) + ' · v' + (row.task_version ?? 1) + ' · ' + (unixDate(row.contest_start_time) || '').slice(0, 10);
   const winners = tournaments.flatMap(row => (row.winners || []).map(item => ({
-    tournament: name(row), place: item.place, hotkey: item.hotkey, score: finite(item.score), share: finite(item.reward_share), price: finite(item.price_tao),
+    competitionId: String(row.id), tournament: name(row), place: item.place, hotkey: item.hotkey, score: finite(item.score), share: finite(item.reward_share), price: finite(item.price_tao),
   })));
   const items = highlights?.items || [];
   return {
@@ -71,7 +73,7 @@ async function readNepherDetails() {
           ['evaluationEnd', 'Evaluation ends', 'date'], ['rewardEnd', 'Reward ends', 'date'], ['score', 'Winning score', 'score'],
           ['split', 'Reward split', 'text'], ['task', 'Task', 'link'], ['eval', 'Evaluator', 'link']],
         rows: tournaments.map(row => ({
-          name: name(row), type: row.tournament_type, stage: row.stage, contestEnd: unixDate(row.contest_end_time),
+          competitionId: String(row.id), name: name(row), type: row.tournament_type, stage: row.stage, contestEnd: unixDate(row.contest_end_time),
           evaluationEnd: unixDate(row.evaluation_end_time), rewardEnd: unixDate(row.reward_end_time),
           hotkey: row.winner_hotkey || null, score: finite(row.winner_score),
           split: Array.isArray(row.reward_split_ratios) ? row.reward_split_ratios.join(' / ') : '',
@@ -86,7 +88,7 @@ async function readNepherDetails() {
       columns: [['title', 'Highlight', 'text'], ['tournament', 'Tournament', 'text'], ['phase', 'Phase', 'badge'], ['rank', 'Rank', 'number'],
         ['score', 'Score', 'score'], ['winner', 'Winner', 'badge']],
       rows: items.map(item => ({
-        title: item.title, tournament: item.tournament_name, phase: item.phase, rank: item.rank, hotkey: item.miner_hotkey || null,
+        competitionId: item.tournament_id == null ? null : String(item.tournament_id), title: item.title, tournament: item.tournament_name, phase: item.phase, rank: item.rank, hotkey: item.miner_hotkey || null,
         score: finite(item.score), winner: item.is_winner ? 'Winner' : '',
       })) }],
   };

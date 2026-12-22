@@ -138,7 +138,7 @@ export function loadHistory(load, netuid, force) {
 
 export function mountHistory(root, netuid, competitionId = null) {
   const view = { metric: 'price', range: 'auto', competitionId: null, limit: 15 };
-  root.innerHTML = '<section class="panel"><div class="panel-heading"><div><h2>Chain history</h2><p id="history-window"></p></div></div>' +
+  root.innerHTML = '<section class="panel"><div class="panel-heading"><div><h2>Subnet chain history</h2><p id="history-window"></p><p>Subnet-wide figures during the selected competition’s time window.</p></div></div>' +
     '<div class="history-controls"><label id="history-competition-label" hidden>Competition<select id="history-competition"></select></label>' +
     '<div class="switcher" role="group" aria-label="History range" id="history-ranges"></div></div>' +
     '<div class="history-metrics"><div class="switcher" role="group" aria-label="Chart metric" id="history-metrics"></div></div><div id="history-chart"></div></section>' +
@@ -169,7 +169,8 @@ export function mountHistory(root, netuid, competitionId = null) {
   function update() {
     const subnet = overviewOf(netuid);
     const now = Date.now();
-    const competition = selectedCompetition(subnet, competitionId?.() ?? view.competitionId, now);
+    const requested = competitionId?.();
+    const competition = requested && typeof requested === 'object' ? requested : selectedCompetition(subnet, requested ?? view.competitionId, now);
     const historyKey = 'history-' + netuid;
     const feed = state.data[historyKey];
     const error = state.errors[historyKey];

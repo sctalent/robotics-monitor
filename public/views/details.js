@@ -4,6 +4,8 @@ import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, note, state, unavailable } from '../lib/store.js';
 import { badge, date, empty, escape, keyCell, link, number, relative, timestamp } from '../lib/ui.js';
 import { roleBadge } from './common.js';
+import { competitionChoices, competitionSections } from '../lib/competitions.js';
+import { overviewOf } from '../lib/store.js';
 
 const PAGE = 25;
 const NUMERIC = new Set(['number', 'score', 'pct', 'tao']);
@@ -62,6 +64,11 @@ function sectionHtml(section, index) {
 }
 
 export function bindDetails(body) {
+  body.addEventListener('change', event => {
+    if (event.target.dataset.detailCompetition === undefined) return;
+    body.detailCompetition = event.target.value;
+    body.redrawDetails?.();
+  });
   body.addEventListener('input', event => {
     const index = event.target.dataset.detailSearch;
     if (index == null) return;
@@ -81,15 +88,27 @@ export function renderDetails(body, netuid, tab) {
   const key = 'details-' + netuid;
   const feed = state.data[key];
   if (!feed) { body.innerHTML = unavailable(key, 'Loading…'); return; }
-  const sections = feed.data?.tabs?.[tab];
+  let sections = feed.data?.tabs?.[tab];
   if (!sections) { body.innerHTML = note(key) + empty('This tab is not in the latest snapshot yet.'); return; }
+  body.redrawDetails = () => renderDetails(body, netuid, tab);
+  const scoped = sections.some(section => section.rows?.some(row => row.competitionId != null));
+  const choices = competitionChoices(overviewOf(netuid)?.competitions, feed.data.tabs);
+  const selected = scoped ? body.detailCompetition || '' : '';
+  const filter = scoped ? '<div class="table-controls"><label class="select">Competition <select data-detail-competition><option value="">All competitions</option>' +
+    choices.map(item => '<option value="' + escape(item.id) + '"' + (String(item.id) === selected ? ' selected' : '') + '>' + escape(item.name) + '</option>').join('') + '</select></label></div>' : '';
+  if (selected) sections = competitionSections({ [tab]: sections }, selected);
+  const intro = note(key) + '<div class="table-note">Snapshot ' + escape(date(feed.checkedAt)) +
+    '. UIDs, roles and coldkeys are matched by hotkey and update with the subnet metagraph.</div>' + filter;
+  renderDetailSections(body, netuid, sections, key + ':' + tab + ':' + feed.checkedAt + ':' + selected, intro, key + ':' + tab + ':' + selected);
+}
+
+export function renderDetailSections(body, netuid, sections, id, intro = '', scope = id) {
   // Re-rendering on every refresh would drop the search box's focus, so only a new snapshot redraws the tab.
-  const id = key + ':' + tab + ':' + feed.checkedAt;
   const graph = graphOf(netuid);
   const owner = chainOf(netuid).ownerHotkey;
   const identity = graph ? graph.block_number + ':' + owner : '';
   if (body.dataset.detail === id && body.dataset.identity === identity) return;
-  if (view.key !== key + ':' + tab) { view.key = key + ':' + tab; view.tables = {}; }
+  if (view.key !== scope) { view.key = scope; view.tables = {}; }
   body.sections = sections.map(section => section.columns?.some(([, , kind]) => kind === 'role') && graph
     ? { ...section, rows: section.rows.map(row => matchIdentity(row, graph, owner)) } : section);
   body.dataset.identity = identity;
@@ -101,7 +120,5 @@ export function renderDetails(body, netuid, tab) {
     return;
   }
   body.dataset.detail = id;
-  body.innerHTML = note(key) + '<div class="table-note">Snapshot ' + escape(date(feed.checkedAt)) +
-    '. UIDs, roles and coldkeys are matched by hotkey (or UID where the source gives no hotkey) and update with the subnet metagraph.</div>' +
-    body.sections.map(sectionHtml).join('');
+  body.innerHTML = intro + body.sections.map(sectionHtml).join('');
 }

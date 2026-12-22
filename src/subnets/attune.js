@@ -16,7 +16,8 @@ function attuneLeaf(skill, leaf, detail) {
   if (leaf.kind !== 'expert') {
     const kpis = detail?.kpis || {};
     return {
-      ...base, kind: 'Contribution', champion: null, leaders: [], entries: finite(kpis.contributors_round),
+      ...base, kind: 'Contribution', champion: null, leaders: [], entries: null,
+      entryCounts: { contributors: finite(kpis.contributors_round), scenesSolved: finite(kpis.solved_round) },
       rules: rulesOf({ round_mode: leaf.round_mode, interval_s: leaf.interval_s, final_round: leaf.final_round, points_per_scene: leaf.points_per_scene }),
       note: [skill.summary, Number.isFinite(kpis.solved_round) ? kpis.solved_round + ' scenes solved this round' : '',
         Number.isFinite(kpis.waiting) ? kpis.waiting + ' waiting' : ''].filter(Boolean).join(' · ') || null,
@@ -39,6 +40,7 @@ function attuneLeaf(skill, leaf, detail) {
       detail: Number.isFinite(row.share) ? Math.round(row.share * 100) + '% of rewards' : null,
     })),
     entries: finite(current?.submissions),
+    rewards: { note: 'Rank shares divide this Expert competition’s rewards. Its separate alpha emission is not published.' },
     note: [skill.summary,
       detail?.bar == null ? 'No bar yet' : 'Bar ' + (typeof detail.bar === 'number' ? detail.bar.toFixed(3) : JSON.stringify(detail.bar)),
       Number.isFinite(detail?.queue) ? detail.queue + ' in the evaluation queue' : '',
@@ -85,7 +87,7 @@ async function readAttuneDetails() {
       if (leaf.kind !== 'expert') {
         const kpis = detail?.kpis || {};
         facts.push([label, (kpis.solved_round ?? '—') + ' solved', (kpis.contributors_round ?? '—') + ' contributors · ' + (kpis.waiting ?? '—') + ' waiting · median ' + (kpis.median_time_s ?? '—') + ' s']);
-        for (const round of detail?.rounds || []) contribution.push({ leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, solved: round.solved, contributors: round.contributors });
+        for (const round of detail?.rounds || []) contribution.push({ competitionId: String(leaf.id), leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, solved: round.solved, contributors: round.contributors });
         continue;
       }
       // Submissions come in pages of up to 100.
@@ -95,7 +97,7 @@ async function readAttuneDetails() {
         pages = result.pages || 1;
         for (const row of result.submissions || []) {
           submissions.push({
-            leaf: label, id: row.id, round: row.round, hotkey: row.hotkey, uid: row.uid ?? null, status: row.status, reason: row.reason || '',
+            competitionId: String(leaf.id), leaf: label, id: row.id, round: row.round, hotkey: row.hotkey, uid: row.uid ?? null, status: row.status, reason: row.reason || '',
             phase1: finite(row.phase1?.score), phase2: row.phase2 ? (row.phase2.passed ? 'passed' : row.phase2.done + '/' + row.phase2.total) : '',
             final: finite(row.final_score), rankAt: row.rank_at ?? null, committed: row.committed_at, image: row.image,
           });
@@ -103,10 +105,10 @@ async function readAttuneDetails() {
       }
       for (const decision of detail?.decisions || []) {
         for (const rank of decision.ranks || []) {
-          decisions.push({ leaf: label, round: decision.round, decided: decision.decided_at, rank: rank.rank, hotkey: rank.hotkey, score: finite(rank.score), share: finite(rank.share) });
+          decisions.push({ competitionId: String(leaf.id), leaf: label, round: decision.round, decided: decision.decided_at, rank: rank.rank, hotkey: rank.hotkey, score: finite(rank.score), share: finite(rank.share) });
         }
       }
-      for (const round of detail?.rounds || []) rounds.push({ leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, submissions: round.submissions, current: round.current ? 'Current' : '' });
+      for (const round of detail?.rounds || []) rounds.push({ competitionId: String(leaf.id), leaf: label, round: round.n, starts: round.starts_at, ends: round.ends_at, submissions: round.submissions, current: round.current ? 'Current' : '' });
       const counts = detail?.counts || {};
       facts.push([label + ' · bar', detail?.bar == null ? 'None yet' : String(detail.bar), 'margin ' + (detail?.margin ?? '—') + ' · ' + (detail?.scenes ?? '—') + ' scenes per evaluation']);
       facts.push([label + ' · queue', (detail?.queue ?? '—') + ' queued', (detail?.evaluating ?? 0) + ' evaluating · ' + (counts.ranked ?? 0) + ' ranked · ' + (counts.disqualified ?? 0) + ' disqualified · ' + (counts.invalid ?? 0) + ' invalid']);

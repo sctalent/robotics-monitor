@@ -127,7 +127,10 @@ function overviewEvents(current, previous, add, now) {
         }
         const oldKey = championKey(was.champion);
         const newKey = championKey(competition.champion);
-        if (newKey && newKey !== oldKey) {
+        // Adding an identity to an already published winning score is not a new championship.
+        const identifiedExisting = was.champion && !oldKey && Number.isFinite(was.champion.score) &&
+          was.champion.score === competition.champion?.score;
+        if (newKey && newKey !== oldKey && !identifiedExisting) {
           add({ ...tag, id: base + ':champion:' + newKey, severity: 'alert', kind: 'champion', url: competition.url,
             title: 'New champion in ' + competition.name + ': ' + championLabel(competition.champion),
             detail: was.champion ? 'Replaces ' + championLabel(was.champion) + '.' : 'First champion recorded.' });

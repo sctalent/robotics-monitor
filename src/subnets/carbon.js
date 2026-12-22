@@ -48,6 +48,8 @@ async function readCarbon() {
         rank: row.rank ?? index + 1, hotkey: row.hotkey, score: finite(row.best?.total), detail: row.hotkey === king ? 'king' : null,
       })),
       entries: finite(counts.graded),
+      entryCounts: { scored: finite(counts.scored), gateFailed: finite(counts.gate_failed) },
+      rewards: { note: 'This board publishes scores and crown changes. An individual board’s alpha emission is not published in the board feed.' },
       note: [
         Number.isFinite(launch.to_beat) ? 'To beat ' + launch.to_beat + (Number.isFinite(launch.margin) ? ' (margin ' + launch.margin + ')' : '') + '.' : '',
         counts.graded != null ? counts.graded + ' graded, ' + (counts.scored ?? 0) + ' scored, ' + (counts.gate_failed ?? 0) + ' failed a gate.' : '',
@@ -67,13 +69,13 @@ async function readCarbonDetails() {
     const counts = launch.counts || {};
     const name = carbonName(board?.challenge || entry.challenge, entry.slug);
     rows.push({
-      id: entry.slug, board: name, hotkey: board?.incumbent?.hotkey || entry.incumbent || null, total: finite(board?.incumbent?.sections?.total),
+      competitionId: entry.slug, id: entry.slug, board: name, hotkey: board?.incumbent?.hotkey || entry.incumbent || null, total: finite(board?.incumbent?.sections?.total),
       to_beat: finite(launch.to_beat), margin: finite(launch.margin), graded: finite(counts.graded), scored: finite(counts.scored),
       gate_failed: finite(counts.gate_failed), stability: launch.king_stability || '', crowned: launch.crowned_utc || null,
       state: board?.feed_state?.state || entry.state || '',
     });
     for (const change of launch.crown_changes || []) {
-      crowns.push({ id: entry.slug, board: name, hotkey: change.hotkey, total: finite(change.total), from: change.from_hotkey || '', epoch: finite(change.since_epoch) });
+      crowns.push({ competitionId: entry.slug, id: entry.slug, board: name, hotkey: change.hotkey, total: finite(change.total), from: change.from_hotkey || '', epoch: finite(change.since_epoch) });
     }
   }
   return {

@@ -37,6 +37,8 @@ async function readSwarm() {
           (row.dethroned_at_epoch != null ? ' · dethroned epoch ' + row.dethroned_at_epoch : ''),
       })),
       entries: finite(board?.data.total),
+      rewards: { status: family.emissions_state || null,
+        note: 'King weights divide this family’s reward allocation. A separate alpha emission amount for this family is not published.' },
       note: family.description || null,
       rules: familyRules(family),
     };
@@ -56,7 +58,7 @@ async function readSwarmDetails() {
       const { data } = await upstream(SWARM + '/leaderboard?page_size=100&page=' + page + '&family_id=' + id, 'Swarm');
       for (const row of data.entries || []) {
         submissions.push({
-          family: family.name, rank: row.rank, model: row.model_id, uid: row.uid, status: row.status, score: finite(row.benchmark_score),
+          competitionId: String(family.family_id), family: family.name, rank: row.rank, model: row.model_id, uid: row.uid, status: row.status, score: finite(row.benchmark_score),
           submitted: row.submitted_at, evaluated: row.evaluated_at, champion: row.became_champion_at, reeval: row.next_reeval_at,
           repo: row.published_repo_url || row.github_url ? { href: row.published_repo_url || row.github_url, text: 'repository' } : null,
           released: row.is_released ? 'Released' : '',
@@ -67,7 +69,7 @@ async function readSwarmDetails() {
     const { data } = await upstream(SWARM + '/kings/active?family_id=' + id, 'Swarm');
     for (const row of data.kings || []) {
       kings.push({
-        family: family.name, rank: row.rank + 1, uid: row.uid, hotkey: row.hotkey, score: finite(row.score), delta: finite(row.delta),
+        competitionId: String(family.family_id), family: family.name, rank: row.rank + 1, uid: row.uid, hotkey: row.hotkey, score: finite(row.score), delta: finite(row.delta),
         weight: finite(row.weight), crowned: row.crowned_at_epoch, dethroned: row.dethroned_at_epoch, payout: row.payout_eligible ? 'Paid' : 'Not paid',
         override: row.manual_override_reason || '',
       });
@@ -87,7 +89,7 @@ async function readSwarmDetails() {
       columns: [['name', 'Family', 'text'], ['state', 'State', 'badge'], ['emissions', 'Emissions', 'badge'], ['environments', 'Environments', 'text'],
         ['version', 'Benchmark', 'mono'], ['description', 'Description', 'text']],
       rows: families.map(family => ({
-        name: family.name, state: family.family_state, emissions: family.emissions_state, environments: (family.environment_types || []).join(', '),
+        competitionId: String(family.family_id), name: family.name, state: family.family_state, emissions: family.emissions_state, environments: (family.environment_types || []).join(', '),
         version: family.benchmark_version, description: family.description,
       })) }],
   };

@@ -74,6 +74,8 @@ async function readApex() {
         detail: item.state || null,
       })),
       entries: finite(row.total_submissions),
+      rewards: { configuredShare: finite(row.incentive_weight), dailyAlpha: finite(row.daily_alpha_earned),
+        totalAlpha: finite(row.total_alpha_earned), note: 'Apex reports estimated alpha earnings per competition. Configured shares are before competition burns.' },
       rules: rulesOf({ package: row.pkg, spec_version: round?.spec_version, score_scale: row.score_scale,
         score_direction: row.score_direction, incentive_weight: row.incentive_weight, submission_fee_usd: row.submission_fee_usd }),
       note: [String(row.description || '').split(/(?<=[.!?])\s+/)[0],
@@ -101,12 +103,12 @@ async function readApexDetails() {
     ]);
     return {
       submissions: [...new Map(submissions.map(row => [row.id, row])).values()].map(row => ({
-        id: row.id, competition: apexSubmissionLink(competition, row), submitted: apexTime(row.submitted_at),
+        competitionId: String(competition.id), id: row.id, competition: apexSubmissionLink(competition, row), submitted: apexTime(row.submitted_at),
         hotkey: row.hotkey, round: row.round_number, version: row.version, state: row.state,
         score: finite(row.score), current: row.round_number === competition.curr_round.round_number ? 'Current round' : 'Past round',
       })),
       leaders: scores.map(row => ({
-        competition: apexSubmissionLink(competition, row), submitted: apexTime(row.date), hotkey: row.hotkey,
+        competitionId: String(competition.id), competition: apexSubmissionLink(competition, row), submitted: apexTime(row.date), hotkey: row.hotkey,
         round: row.round_number, version: row.version, score: finite(row.score), revealed: row.revealed ? 'Public' : 'Not revealed',
       })),
     };
@@ -129,6 +131,8 @@ async function readApexDetails() {
       columns: [['competition', 'Competition', 'link'], ['state', 'State', 'badge'], ['started', 'Started', 'timestamp'],
         ['ended', 'Ended', 'timestamp'], ['entries', 'Submissions', 'number'], ['score', 'Final score', 'score']],
       rows: registry.filter(apexEnded).map(row => ({
+        competitionId: String(row.id),
+        hotkey: row.top_scorer_hotkey, dailyAlpha: finite(row.daily_alpha_earned), totalAlpha: finite(row.total_alpha_earned),
         competition: { href: APEX_SITE + 'competitions/' + row.id, text: row.name }, state: row.state === 'stale' ? 'Ended (stale)' : row.state,
         started: apexTime(row.start_at), ended: apexTime(row.end_at), entries: finite(row.total_submissions), score: finite(row.top_score_value),
       })).sort((a, b) => (Date.parse(b.ended) || 0) - (Date.parse(a.ended) || 0)) }],
