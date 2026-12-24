@@ -56,15 +56,14 @@ function schedule(subnets) {
   const items = upcomingSteps(subnets);
   const dated = new Set(items.map(item => item.competition));
   const undated = subnets.map(subnet => [subnet, subnet.competitions.filter(item => isOpen(item) && !dated.has(item)).length]).filter(([, count]) => count);
-  const missing = undated.length ? '<p class="lane-note">Running without a published end date: ' + undated.map(([subnet, count]) =>
+  const missing = undated.length ? '<p class="lane-note">Running with no upcoming date: ' + undated.map(([subnet, count]) =>
     '<a href="' + competitionHref(subnet) + '">' + escape(subnet.name) + '</a> ' + count).join(', ') + '</p>' : '';
   if (!items.length) return empty('No upcoming dates are published.') + missing;
   // Whole minutes, so the board is redrawn at most once a minute.
   const board = scheduleLanes(items, Math.floor(Date.now() / 60_000) * 60_000);
   const left = value => 'left:' + value.toFixed(2) + '%';
-  const every = board.days.length > 8 ? 2 : 1;
-  return '<div class="lanes"><div class="lane-grid" aria-hidden="true">' + board.days.map((day, index) => '<i style="' + left(day.left) + '">' +
-      (index % every === 0 && Math.abs(day.left - board.now) > 5 && day.left < 95 ? '<span>' + escape(dayLabel.format(day.at)) + '</span>' : '') + '</i>').join('') +
+  return '<div class="lanes"><div class="lane-grid" aria-hidden="true">' + board.days.map(day => '<i style="' + left(day.left) + '">' +
+      (day.label ? '<span>' + escape(dayLabel.format(day.at)) + '</span>' : '') + '</i>').join('') +
     '<i class="lane-now" style="' + left(board.now) + '"><span>Now</span></i></div><ol>' + board.lanes.map(({ subnet, competition, step, segments, due }) => {
       const steps = (competition.schedule || []).map(item => item.label + ': ' + date(item.at)).join('\n');
       return '<li><a class="lane' + (isSoon(step) ? ' soon' : '') + '" href="' + competitionHref(subnet, competition) + '" title="' + escape(steps) + '"><span class="lane-name"><strong>' + escape(competition.name) +

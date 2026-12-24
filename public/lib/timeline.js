@@ -29,6 +29,9 @@ export function scheduleLanes(items, now = Date.now()) {
     if (day.getTime() >= end) break;
     days.push({ at: day.getTime(), left: place(day.getTime()) });
   }
+  // A date needs about 14% of the axis on the narrowest board that shows dates, and 12% beside the "Now" label.
+  const every = Math.ceil(14 / (DAY / (end - start) * 100));
+  days.forEach((day, index) => { day.label = index % every === 0 && Math.abs(day.left - place(now)) >= 12 && day.left < 95; });
   const lanes = items.map(item => {
     const steps = datedSteps(item.schedule);
     const next = Date.parse(item.step.at);

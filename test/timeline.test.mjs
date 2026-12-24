@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { countdownText, DAY, groupAlerts, matchItems, scheduleLanes } from '../public/lib/timeline.js';
+import { outageText } from '../scripts/events.mjs';
 
 const now = Date.parse('2026-12-24T09:00:00Z');
 const at = ms => new Date(now + ms).toISOString();
@@ -46,4 +47,22 @@ test('search needs every word and puts an exact subnet number first', () => {
   assert.deepEqual(matchItems([{ label: 'OpenRoboto · Emissions', detail: 'SN80' }, items[2]], '80 mi').map(item => item.label), ['OpenRoboto · Miners', 'OpenRoboto · Emissions']);
   assert.deepEqual(matchItems(items, '').map(item => item.label), ['Apex']);
   assert.deepEqual(matchItems(items, 'zzz'), []);
+});
+
+test('axis dates keep their distance from each other and from now, at any hour and range', () => {
+  for (let hour = 0; hour < 24; hour++) for (const ahead of [1, 5, 6, 7, 9, 14]) {
+    const time = now + hour * 3600_000;
+    const step = { label: 'Ends', at: new Date(time + ahead * DAY).toISOString() };
+    const board = scheduleLanes([{ schedule: [step], step }], time);
+    const shown = board.days.filter(day => day.label).map(day => day.left);
+    assert.ok(shown.length >= 1, ahead + ' days ahead at hour ' + hour);
+    for (const [index, left] of shown.entries()) {
+      assert.ok(Math.abs(left - board.now) >= 12);
+      if (index) assert.ok(left - shown[index - 1] >= 13.9);
+    }
+  }
+});
+
+test('outages read in the unit that fits', () => {
+  assert.deepEqual([30, 119, 120, 2879, 8745].map(minutes => outageText(minutes * 60_000)), ['30 min', '119 min', '2 h', '48 h', '6 days']);
 });

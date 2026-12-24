@@ -11,6 +11,12 @@ const SOURCE_DOWN_MS = 30 * 60_000;
 const ECONOMY_FIELDS = ['price', 'priceChange1d', 'priceChange7d', 'emissionShare', 'taoPerBlock', 'poolTao',
   'registrationCost', 'registrationAllowed', 'openSlots', 'ownerHotkey', 'ownerColdkey'];
 
+// "45 min", "7 h" or "6 days": long outages are not readable in minutes.
+export function outageText(ms) {
+  const minutes = Math.round(ms / 60_000);
+  return minutes < 120 ? minutes + ' min' : minutes < 2880 ? Math.round(minutes / 60) + ' h' : Math.round(minutes / 1440) + ' days';
+}
+
 function championKey(champion) {
   if (!champion) return null;
   return champion.hotkey || (champion.uid != null ? 'uid:' + champion.uid : null);
@@ -189,7 +195,7 @@ function overviewEvents(current, previous, add, now) {
       const scope = shared ? 'shared' : subnet.netuid;
       if (!source.ok && source.failingSince && nowMs - Date.parse(source.failingSince) >= SOURCE_DOWN_MS) {
         add({ ...owner, id: scope + ':' + source.name + ':down:' + source.failingSince, severity: 'alert', kind: 'source',
-          title: source.name + ' has been failing for ' + Math.round((nowMs - Date.parse(source.failingSince)) / 60_000) + ' min',
+          title: source.name + ' has been failing for ' + outageText(nowMs - Date.parse(source.failingSince)),
           detail: source.error || 'Source unavailable.' });
       }
       const old = prior?.health?.find(item => item.name === source.name);
