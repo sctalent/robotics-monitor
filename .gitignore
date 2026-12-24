@@ -2,3 +2,4 @@ dist/
 .state/
 node_modules/
 .openai/local/
+.claude/settings.local.json
