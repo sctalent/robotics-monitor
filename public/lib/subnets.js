@@ -79,6 +79,11 @@ export function isRobotics(subnet) {
   return subnet?.robotics !== false;
 }
 
+// Recorded events keep the name a subnet had at the time; the page shows the current one.
+export function subnetName(event) {
+  return subnetByNetuid(event.netuid)?.name || event.subnet;
+}
+
 export const SECTIONS = [['competitions', 'Competitions'], ['emissions', 'Emissions'], ['miners', 'Miners'], ['github', 'GitHub'], ['discord', 'Announcements']];
 
 export function subnetByNetuid(netuid) {

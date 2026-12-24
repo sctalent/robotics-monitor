@@ -21,12 +21,13 @@
       <a class="wordmark" href="#overview"><span class="brand-icon" aria-hidden="true">R</span><strong>Robotics Subnets</strong></a>
       <nav class="main-nav" aria-label="Monitor">
         <a href="#overview" data-nav="overview"><span data-icon="grid"></span>Overview</a>
-        <a href="#events" data-nav="events"><span data-icon="bell"></span>Events</a>
+        <a href="#events" data-nav="events"><span data-icon="bell"></span>Events<span class="nav-count" id="event-count" hidden><span></span><span class="sr-only"> new alerts</span></span></a>
         <label class="subnet-picker"><span class="sr-only">Switch subnet</span><select id="subnet-picker"><option value="" disabled>Subnets</option></select></label>
       </nav>
       <div class="top-actions">
+        <button class="button search-button" type="button" id="open-palette" aria-label="Go to a subnet, section, competition or miner"><span data-icon="search"></span><span class="search-label">Go to…</span><kbd></kbd></button>
         <span class="source-status" id="source-status" role="status"><i></i>Connecting</span>
-        <button class="icon-button" type="button" id="theme" aria-label="Switch between light and dark" title="Switch between light and dark"><span data-icon="sun"></span></button>
+        <button class="icon-button" type="button" id="theme" aria-label="Switch between light and dark" title="Switch between light and dark"></button>
         <button class="button" type="button" id="refresh" aria-label="Refresh"><span data-icon="refresh"></span><span class="refresh-label">Refresh</span></button>
       </div>
     </div>

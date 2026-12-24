@@ -1,7 +1,7 @@
 import { competitionChoices, competitionIsArchived, competitionSections, competitionStatus, podiumShares, selectCompetition } from '../lib/competitions.js';
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, load as loadFeed, note, overviewOf, state } from '../lib/store.js';
-import { badge, date, empty, escape, link, money, number, relative, score, share, switcher, table, timestamp } from '../lib/ui.js';
+import { badge, countdown, date, empty, escape, link, money, number, relative, score, share, switcher, table, timestamp } from '../lib/ui.js';
 import { competitionStandings, nextStep, scheduleTrack, who } from './common.js';
 import { bindDetails, renderDetailSections } from './details.js';
 import { alphaToTao, dailyAllocation } from '../lib/money.js';
@@ -87,15 +87,15 @@ function competitionSnapshot(item, netuid, champion) {
   const stats = [
     champion && ['Leader', who(champion), [Number.isFinite(champion.score) ? 'Score ' + score(champion.score) : '', since ? 'since ' + since : ''].filter(Boolean).join(' · ')],
     Number.isFinite(item.entries) && ['Submissions', number.format(item.entries), item.acceptingSubmissions === true ? 'Accepting entries' : item.acceptingSubmissions === false && !item.testMode ? 'Entries closed' : ''],
-    step && ['Next milestone', escape(relative(step.at)), step.label + ' · ' + date(step.at)],
+    step && ['Next milestone', countdown(step.at), step.label + ' · ' + date(step.at)],
     reward && ['Reward', money(reward.value, reward.unit), reward.basis],
   ].filter(Boolean);
-  const missing = [!champion && 'leader', !Number.isFinite(item.entries) && 'submission count', !step && !competitionIsArchived(item) && 'upcoming dates', !reward && 'reward for this competition'].filter(Boolean);
-  return '<div class="competition-title"><h2>' + escape(item.name) + '</h2>' + badge(competitionStatus(item)) + (item.url ? link(item.url, 'Open source ↗', 'detail-link') : '') + '</div>' +
+  const missing = [!champion && !item.leaders?.length && 'leader', !Number.isFinite(item.entries) && 'submission count', !step && !competitionIsArchived(item) && 'upcoming dates', !reward && 'reward for this competition'].filter(Boolean);
+  return '<div class="board"><div class="competition-title"><h2>' + escape(item.name) + '</h2>' + badge(competitionStatus(item)) + (item.url ? link(item.url, 'Open source ↗', 'detail-link') : '') + '</div>' +
     (stats.length ? '<div class="stat-row inset">' + stats.map(([label, value, detail]) => '<div class="stat"><span>' + label + '</span><strong>' + value +
       '</strong><small>' + escape(detail) + '</small></div>').join('') + '</div>' : '') +
     (missing.length ? '<div class="table-note">Not published: ' + escape(missing.join(', ')) + '. <a href="#sn/' + netuid + '/emissions">See subnet emissions</a></div>' : '') +
-    scheduleTrack(item.schedule);
+    scheduleTrack(item.schedule) + '</div>';
 }
 
 function railItem(row, netuid, selected) {
@@ -123,8 +123,10 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
   const update = () => {
     const subnet = overviewOf(meta.netuid);
     const feed = state.data['details-' + meta.netuid];
-    const choices = competitionChoices(subnet?.competitions, feed?.data?.tabs);
-    if (meta.netuid === 80) for (const season of state.data['sn80-tracks']?.data || []) {
+    // Details can arrive before the overview. Choosing then would settle on an archived contest and stay there.
+    const ready = subnet || state.errors.overview;
+    const choices = ready ? competitionChoices(subnet?.competitions, feed?.data?.tabs) : [];
+    if (ready && meta.netuid === 80) for (const season of state.data['sn80-tracks']?.data || []) {
       const index = choices.findIndex(item => String(item.id) === String(season.id));
       let item = seasonCompetition(season, choices[index]);
       const pool = state.data['sn80-settlements']?.data?.find(row => String(row.competition_id) === String(season.id));

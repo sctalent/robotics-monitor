@@ -1,10 +1,11 @@
-// Router and refresh loop. Routes: #overview, #events, #sn/<netuid>/<section>/<param>.
+// Router and refresh loop. Routes: #overview, #events/<kind>/<netuid>, #sn/<netuid>/<section>/<param>.
 import { watchBlocks } from './lib/live.js';
 import { load, setRenderer, state } from './lib/store.js';
 import { isRobotics, SUBNETS, subnetByNetuid, tabsOf } from './lib/subnets.js';
-import { escape, icon } from './lib/ui.js';
-import { eventsView, notifyNewAlerts } from './views/events.js';
+import { escape, icon, tickCountdowns } from './lib/ui.js';
+import { eventsView, notifyNewAlerts, unseenAlerts } from './views/events.js';
 import { overviewView } from './views/overview.js';
+import { bindPalette } from './views/palette.js';
 import { subnetView } from './views/subnet.js';
 
 const $ = id => document.getElementById(id);
@@ -24,7 +25,7 @@ function parse() {
     const sections = tabsOf(meta).map(([id]) => id);
     return { page: 'subnet', netuid: meta.netuid, section: sections.includes(rest[1]) ? rest[1] : 'competitions', param: rest[2] || null };
   }
-  return head === 'events' ? { page: 'events', alerts: rest[0] === 'alerts' } : { page: 'overview' };
+  return head === 'events' ? { page: 'events', kind: rest[0], subnet: rest[1] } : { page: 'overview' };
 }
 
 function title(route) {
@@ -51,6 +52,10 @@ function navigation(route) {
 function render() {
   const route = state.route;
   VIEWS[route.page].update(route);
+  tickCountdowns();
+  const unseen = route.page === 'events' ? 0 : unseenAlerts();
+  $('event-count').hidden = !unseen;
+  $('event-count').firstChild.textContent = unseen > 99 ? '99+' : unseen;
   const overview = state.data.overview?.data;
   const liveKey = route.page === 'subnet' ? 'chain-' + route.netuid : 'chain';
   const subnets = overview?.subnets || [];
@@ -83,7 +88,8 @@ function render() {
   indicator.title = sources.join(', ');
   if (indicator.dataset.label !== label) {
     indicator.dataset.label = label;
-    indicator.replaceChildren(document.createElement('i'), document.createTextNode(label));
+    // Phones have room for the count but not the sentence.
+    indicator.innerHTML = '<i></i><span class="status-text">' + escape(label) + '</span>' + (sources.length ? '<span class="status-short" aria-hidden="true">' + sources.length + ' late</span>' : '');
   }
 }
 
@@ -130,10 +136,14 @@ document.querySelector('.skip').addEventListener('click', event => {
 });
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
 $('time-zone').textContent = 'Times in ' + (Intl.DateTimeFormat().resolvedOptions().timeZone || 'your local time zone');
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+function drawTheme() { $('theme').innerHTML = icon(isDark() ? 'sun' : 'moon'); }
+drawTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawTheme);
 $('theme').addEventListener('click', () => {
   const root = document.documentElement;
-  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  root.dataset.theme = dark ? 'light' : 'dark';
+  root.dataset.theme = isDark() ? 'light' : 'dark';
+  drawTheme();
   try { localStorage.setItem('robotics-theme', root.dataset.theme); } catch { /* This page only. */ }
 });
 $('refresh').addEventListener('click', () => { refresh(true); pollChain(); });
@@ -153,6 +163,7 @@ function announce(message) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, 2600);
 }
 
+bindPalette($('open-palette'));
 show();
 load('events', '/api/events').then(notifyNewAlerts);
 
@@ -163,6 +174,8 @@ function pollChain() {
   return load('chain', '/api/chain', true);
 }
 watchBlocks(pollChain);
+// A countdown that reaches zero redraws the page, which moves it on to the next step.
+setInterval(() => { if (!document.hidden && tickCountdowns()) render(); }, 1000);
 let last = Date.now();
 setInterval(() => {
   if (document.hidden || Date.now() - last < 120_000) return;

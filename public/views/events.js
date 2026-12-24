@@ -1,12 +1,39 @@
 // Every recorded event, filterable by subnet and kind, with optional browser notifications for alerts.
-import { SUBNETS } from '../lib/subnets.js';
+import { SUBNETS, subnetName } from '../lib/subnets.js';
 import { state } from '../lib/store.js';
-import { empty, escape, pager, switcher } from '../lib/ui.js';
+import { empty, escape, icon, pager, paint, skeleton, switcher } from '../lib/ui.js';
 import { EVENT_KINDS, eventList, matchesKind } from './common.js';
 
 const PREFERENCE = 'robotics-browser-alerts-v1';
 const PAGE = 30;
-const view = { subnet: '', kind: 'all', page: 1 };
+const SEEN = 'robotics-events-seen';
+const view = { subnet: '', kind: 'all', page: 1, query: '', since: 0 };
+
+function lastSeen() {
+  try { return Number(localStorage.getItem(SEEN)) || 0; } catch { return 0; }
+}
+
+const newest = events => Math.max(0, ...events.map(event => Date.parse(event.at)).filter(Number.isFinite));
+
+function markSeen(events) {
+  const latest = newest(events);
+  if (document.hidden || latest <= lastSeen()) return;
+  try { localStorage.setItem(SEEN, String(latest)); } catch { /* Nothing is marked new without storage. */ }
+}
+
+// Alerts since the Events page was last open. A first visit starts from now rather than calling everything new.
+export function unseenAlerts() {
+  const events = state.data.events?.data || [];
+  const since = lastSeen();
+  if (!since) { markSeen(events); return 0; }
+  return events.filter(event => event.severity === 'alert' && Date.parse(event.at) > since).length;
+}
+
+// The filters live in the address, so a filtered list can be bookmarked or shared.
+function address() {
+  const kind = view.kind === 'alert' ? 'alerts' : view.kind;
+  return '#events' + (view.subnet ? '/' + kind + '/' + view.subnet : kind === 'all' ? '' : '/' + kind);
+}
 
 function readPreference() {
   try { return JSON.parse(localStorage.getItem(PREFERENCE) || 'null'); } catch { return null; }
@@ -42,17 +69,20 @@ export const eventsView = {
   title: 'Events',
   load(load, route, force) { load('events', '/api/events', force); },
   mount(root, route) {
-    if (route.alerts) Object.assign(view, { subnet: '', kind: 'alert', page: 1 });
-    else if (view.kind === 'alert') Object.assign(view, { kind: 'all', page: 1 });
+    const kind = route.kind === 'alerts' ? 'alert' : route.kind;
+    Object.assign(view, { kind: EVENT_KINDS.some(([id]) => id === kind) ? kind : 'all', page: 1, query: '', since: lastSeen(),
+      subnet: SUBNETS.some(subnet => String(subnet.netuid) === route.subnet) ? route.subnet : '' });
     root.innerHTML = '<div class="view-heading"><h1>Events</h1><p id="browser-alert-note"></p><button type="button" class="button" id="browser-alerts"></button></div>' +
       '<section class="panel"><div class="table-controls">' +
+      '<label class="search"><span>' + icon('search') + '</span><input type="search" id="event-search" placeholder="Search events" aria-label="Search events"></label>' +
       '<label class="select"><span class="sr-only">Subnet</span><select id="event-subnet"><option value="">All subnets</option>' +
       SUBNETS.map(subnet => '<option value="' + subnet.netuid + '">SN' + subnet.netuid + ' ' + escape(subnet.name) + '</option>').join('') + '</select></label>' +
       '<div class="switcher" id="event-kinds"></div></div>' +
       '<div id="event-results"></div></section>';
     const select = root.querySelector('#event-subnet');
     select.value = view.subnet;
-    select.addEventListener('change', () => { view.subnet = select.value; view.page = 1; this.update(); });
+    select.addEventListener('change', () => { view.subnet = select.value; view.page = 1; history.replaceState(null, '', address()); this.update(); });
+    root.querySelector('#event-search').addEventListener('input', event => { view.query = event.target.value.trim().toLowerCase(); view.page = 1; this.update(); });
     root.querySelector('#browser-alerts').addEventListener('click', async () => {
       if (alertsEnabled()) savePreference(null);
       else if ('Notification' in window && await Notification.requestPermission() === 'granted') {
@@ -65,14 +95,15 @@ export const eventsView = {
       if (button?.dataset.eventKind) {
         view.kind = button.dataset.eventKind;
         view.page = 1;
-        history.replaceState(null, '', view.kind === 'alert' ? '#events/alerts' : '#events');
+        history.replaceState(null, '', address());
         this.update();
       }
-      if (button?.dataset.eventPage) { view.page += Number(button.dataset.eventPage); this.update(); }
+      if (button?.dataset.eventPage) { view.page += Number(button.dataset.eventPage); this.update(); root.querySelector('.panel').scrollIntoView(); }
     });
   },
   update() {
-    const all = (state.data.events?.data || []).filter(event => !view.subnet || String(event.netuid) === view.subnet);
+    const all = (state.data.events?.data || []).filter(event => (!view.subnet || String(event.netuid) === view.subnet) &&
+      (!view.query || [event.title, event.detail, event.subnet, subnetName(event)].some(text => text?.toLowerCase().includes(view.query))));
     // Kinds without events are left out, except the one that is selected.
     const kinds = EVENT_KINDS.map(([id, label]) => [id, label, all.filter(event => matchesKind(event, id)).length])
       .filter(([id, , count]) => count || id === 'all' || id === view.kind).map(([id, label, count]) => [id, state.data.events ? label + ' ' + count : label]);
@@ -90,16 +121,18 @@ export const eventsView = {
     button.disabled = !supported;
     document.getElementById('browser-alert-note').textContent = !supported ? 'Browser notifications are unavailable here. Telegram alerts still work.' :
       Notification.permission === 'denied' ? 'Notifications are blocked in this browser’s site settings.' :
-      alertsEnabled() ? 'Alerts go to Telegram, and to this browser while the page is open.' : 'Every change the monitor records. Alerts also go to Telegram.';
+      alertsEnabled() ? 'Tinted icons are alerts. They go to Telegram, and to this browser while the page is open.' : 'Every change the monitor records. Tinted icons are alerts, which also go to Telegram.';
     const feed = state.data.events;
     const results = document.getElementById('event-results');
-    if (!feed) { results.innerHTML = empty(state.errors.events || 'Loading events…'); return; }
+    if (!feed) { paint(results, state.errors.events ? empty(state.errors.events) : skeleton(12, 'Loading events…')); return; }
+    if (!view.since) view.since = newest(feed.data || []);
+    markSeen(feed.data || []);
     const rows = all.filter(event => matchesKind(event, view.kind));
     view.page = Math.max(1, Math.min(view.page, Math.ceil(rows.length / PAGE)));
     const start = (view.page - 1) * PAGE;
-    results.innerHTML = (feed.note ? '<div class="table-note">' + escape(feed.note) + '</div>' : '') +
+    paint(results, (feed.note ? '<div class="table-note">' + escape(feed.note) + '</div>' : '') +
       (feed.baseline && !feed.data.length ? '<div class="table-note">The first snapshot set the baseline. Changes from the next build onwards appear here.</div>' : '') +
-      eventList(rows.slice(start, start + PAGE), { byDay: true }) +
-      (rows.length > PAGE ? pager('event-page', (start + 1) + '–' + Math.min(rows.length, start + PAGE) + ' of ' + rows.length, start > 0, start + PAGE < rows.length) : '');
+      eventList(rows.slice(start, start + PAGE), { byDay: true, since: view.since, ...(view.query ? { none: 'No events match “' + view.query + '”.' } : {}) }) +
+      (rows.length > PAGE ? pager('event-page', (start + 1) + '–' + Math.min(rows.length, start + PAGE) + ' of ' + rows.length, start > 0, start + PAGE < rows.length) : ''));
   },
 };

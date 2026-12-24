@@ -8,14 +8,16 @@ Site: https://sctalent.github.io/robotics-monitor/
 
 ## Pages
 
-- **Overview** (`#overview`): a summary strip (running competitions, next deadline, miner allocation, alerts, source health), one row per subnet with its lead competition, upcoming deadlines, the latest alerts, and a full comparison table.
-- **Events** (`#events`): every recorded change grouped by day, filterable by subnet and kind, with optional browser notifications.
+- **Overview** (`#overview`): a schedule board with a live countdown to the next deadline and a timeline of every competition that publishes dates; one row per subnet with its lead competition, leader, miner allocation, token price trend and latest change, sortable by clicking a column header; the last 24 hours of alerts, grouped by subnet and kind; and a full comparison table.
+- **Events** (`#events/<kind>/<netuid>`): every recorded change grouped by day, with text search, filters by subnet and kind that are kept in the address, and optional browser notifications. A dot marks events newer than your last visit to the page, and the Events link counts the new alerts.
 - **One page per subnet** (`#sn/<netuid>/<section>`), with the same sections for every subnet:
   - **Competition dashboard**: a list of current and archived competitions beside the selected one, with that competition’s submissions, ranks, leader, schedule and published rewards. Submission and results tables filter by explicit competition IDs. Available completed contests remain selectable. The subnet totals and operators cover all competitions and subnet programs; per-competition emission is shown only when published, with unknown amounts marked as unavailable. Unidroid shows pre-launch test mode, whether submissions are open, per-phase counts, podium splits and current target allocations; Apex shows reported competition earnings valued in TAO; OpenRoboto shows season-specific submissions, results and settlement pools. Search and pagination apply to the selected competition’s records. Below them, daily Metagraphed charts show token closing trade price in TAO, registered UIDs and epoch emission valued in TAO at the displayed on-chain quote. The timeline shows scheduled milestones and recorded subnet events. History starts at the selected competition’s published opening, with a seven-day fallback and seven- and thirty-day overrides. The Pages build retains 90 days of events, starting with the previously published log.
   - **Miners & emissions**: every UID or coldkey with emission per epoch and per day valued in TAO at the on-chain spot price, with search, filters, watchlist and CSV export. Per-day estimates use the subnet’s current tempo and 7200 blocks per day.
   - **GitHub**: commits, releases, pull requests and issues from the subnet's GitHub organisation.
   - **Announcements**: posts by the subnet team (Owner or Subnet role) from the Bittensor Discord.
 - **Subnet-specific extras** appear only on that subnet's page. Carbon’s competition dashboard includes each board’s scores to beat, leaderboards and crown changes. Apex has **Submissions**, **Leader history** and **Completed competitions**. Its submissions and current-round standings show exact local submission times. OpenRoboto has **All seasons**, **Submissions** and **Payouts**.
+
+Press `Ctrl K` (`⌘ K` on a Mac) or `/` to jump to any subnet, section or running competition. Type `#160` or paste an address to find a miner; `#sn/<netuid>/miners/<uid or address>` links to one directly.
 
 The bar at the top lists every subnet; an amber dot marks one with a delayed source, and switching keeps the section you are on. The page follows the system’s light or dark setting until you use the theme button. Amounts and times are shortened on the page; hover over one for the exact value.
 
@@ -32,6 +34,7 @@ Chain data, miners, GitHub, Discord, events and alerts then work for it with no 
 |---|---|
 | `public/lib/subnets.js` | The subnet registry, shared by the page and the server |
 | `public/lib/github.js` | GitHub reader for one organisation, shared by the page and the server |
+| `public/lib/timeline.js` | Countdown, timeline layout, alert grouping and search matching, without any page code |
 | `public/lib/store.js`, `public/lib/ui.js` | Page data loading and HTML helpers |
 | `public/views/` | Overview, events, the subnet page and subnet-specific extras |
 | `src/core.js`, `src/chain.js` | Fetching, caching and chain data for any netuid |
@@ -85,7 +88,7 @@ GitHub uses the Actions token. GitHub refreshes every 15 minutes (about 20 reque
 
 Each run compares its snapshots with the previous run's, kept in the Actions cache.
 
-- **Alerts** go to Telegram and appear as red dots on the page: a newly tagged robotics subnet, new competitions (seasons, challenges, families, skills, tournaments; a new kind is called a new track), stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
+- **Alerts** go to Telegram and have a tinted icon on the page (red for a failing source): a newly tagged robotics subnet, new competitions (seasons, challenges, families, skills, tournaments; a new kind is called a new track), stage changes, new champions, rule changes, important code changes, scheduled steps within 24 hours, important team announcements, new GitHub releases, new repositories, and sources failing for 30 minutes.
 - **Notices** appear on the page only: other team posts, other code changes, merged pull requests, registration cost drops, emission share changes, opened slots, delisted competitions and recovered sources.
 
 ### How fast alerts arrive

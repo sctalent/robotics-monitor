@@ -1,5 +1,6 @@
 // Formatting and HTML helpers shared by every view.
 import { taoCompact, taoText } from './money.js';
+import { countdownText } from './timeline.js';
 
 const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
@@ -18,6 +19,12 @@ const ICONS = {
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0V4Zm0 2H4v1a4 4 0 0 0 4 4m8-5h4v1a4 4 0 0 1-4 4m-4 2v4m-4 3h8m-6 0 .5-3h3l.5 3"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  rules: '<path d="M6 3h9l4 4v14H6V3Zm9 0v4h4M9.5 12h6m-6 4h6"/>',
+  flag: '<path d="M5 21V4m0 1c5-3 8 3 14 0v9c-6 3-9-3-14 0"/>',
+  plug: '<path d="M9 3v5m6-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4"/>',
+  moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z"/>',
   star: '<path d="m12 3 2.7 5.7 6.3.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.6l6.3-.9L12 3Z"/>',
 };
 
@@ -63,6 +70,8 @@ export function date(value) {
   return (isNearby(at) ? shortFormat : shortYearFormat).format(at);
 }
 export const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.slice(-6) : value;
+// Grey bars in the shape of the list that is on its way. The words stay for screen readers.
+export const skeleton = (rows, text) => '<div class="skeleton"><span class="sr-only">' + escape(text) + '</span>' + '<i aria-hidden="true"></i>'.repeat(rows) + '</div>';
 export const empty = text => '<div class="empty">' + escape(text) + '</div>';
 
 export function relative(at) {
@@ -85,6 +94,32 @@ export function exactTime(at) {
   return time(at, timestamp(at) === '—' ? '' : (nearby ? exactFormat : exactYearFormat).format(new Date(at)), timestamp(at) + ' · ' + relative(at));
 }
 export function ago(at) { return time(at, relative(at), timestamp(at)); }
+
+// A ticking countdown. The markup holds the rounded time, so a redraw is needed only once a minute; app.js fills in the seconds.
+export function countdown(at) {
+  return '<time class="countdown" data-countdown="' + escape(at) + '" datetime="' + escape(at) + '" title="' + escape(timestamp(at)) + '">' + escape(relative(at)) + '</time>';
+}
+
+export function tickCountdowns(now = Date.now()) {
+  let due = false;
+  for (const element of document.querySelectorAll('[data-countdown]')) {
+    const text = countdownText(element.dataset.countdown, now);
+    if (element.textContent === text) continue;
+    if (text === 'now') due = true;
+    element.textContent = text;
+  }
+  return due;
+}
+
+// Redraws only on a change, and keeps keyboard focus on the same link or button.
+export function paint(element, html) {
+  if (element.markup === html) return;
+  const active = element.contains(document.activeElement) ? document.activeElement : null;
+  const same = active && (active.id ? '#' + CSS.escape(active.id) : active.getAttribute('href') ? 'a[href="' + CSS.escape(active.getAttribute('href')) + '"]' : null);
+  element.markup = html;
+  element.innerHTML = html;
+  if (same) element.querySelector(same)?.focus({ preventScroll: true });
+}
 
 // A TAO-equivalent amount, short on the page and exact in the title. Leave the unit out where the column header has it.
 export function money(value, unit = 'TAO-eq') {

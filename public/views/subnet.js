@@ -91,7 +91,7 @@ function ownerNote(netuid) {
     ' · current on-chain owner share ' + pct(chainOf(netuid).emissionSplit?.owner) + ' · owner coldkey ' + keyCell(owner.coldkey) + '</div>';
 }
 
-function minersMount(body, netuid) {
+function minersMount(body, netuid, query) {
   body.innerHTML = '<div class="table-controls"><div class="switcher" id="emission-tabs"></div>' +
     '<label class="search"><span>' + icon('search') + '</span><input type="search" id="uid-search" placeholder="Search UID, coldkey, or hotkey" aria-label="Search UID, coldkey, or hotkey"></label>' +
     '<label class="select"><span class="sr-only">Role</span><select id="role"><option value="">All roles</option><option>Miner</option><option>Validator</option><option>Owner</option><option>Burn</option><option>Dividend recipient</option><option>Registered</option></select></label>' +
@@ -101,6 +101,7 @@ function minersMount(body, netuid) {
   for (const id of ['uid-search', 'role', 'chain-status', 'positive', 'watch-only']) {
     body.querySelector('#' + id).addEventListener('input', () => { ui.page = 1; minersUpdate(netuid); });
   }
+  body.querySelector('#uid-search').value = query;
   body.querySelector('#csv').addEventListener('click', () => exportCsv(netuid));
 }
 
@@ -373,7 +374,12 @@ export const subnetView = {
       route.updateHistory = mountHistory(root.querySelector('#subnet-history'), meta.netuid,
         route.section === 'competitions' ? () => route.competition : null);
     }
-    if (route.section === 'miners') minersMount(body, meta.netuid);
+    if (route.section === 'miners') {
+      // #sn/<netuid>/miners/<uid or address> opens on that miner.
+      const query = /^[1-9A-HJ-NP-Za-km-z0]+$/.test(route.param || '') ? route.param : '';
+      if (query) Object.assign(ui, { emission: 'uid', page: 1 });
+      minersMount(body, meta.netuid, query);
+    }
     if (EXTRAS[meta.netuid]?.sections[route.section]) EXTRAS[meta.netuid].sections[route.section].mount?.(body, route);
     if (meta.details?.some(([id]) => id === route.section)) bindDetails(body);
     root.addEventListener('change', event => {
