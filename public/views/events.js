@@ -44,14 +44,12 @@ export const eventsView = {
   mount(root, route) {
     if (route.alerts) Object.assign(view, { subnet: '', kind: 'alert', page: 1 });
     else if (view.kind === 'alert') Object.assign(view, { kind: 'all', page: 1 });
-    root.innerHTML = '<div class="view-heading"><h1>Events</h1><p>Every change the monitor has recorded: new competitions and stages, champions, deadlines, ' +
-      'team announcements, releases and commits, chain changes and source outages. Red dots are alerts, which also go to Telegram.</p></div>' +
+    root.innerHTML = '<div class="view-heading"><h1>Events</h1><p id="browser-alert-note"></p><button type="button" class="button" id="browser-alerts"></button></div>' +
       '<section class="panel"><div class="table-controls">' +
-      '<label class="select"><span class="control-label">Subnet</span><select id="event-subnet"><option value="">All subnets</option>' +
+      '<label class="select"><span class="sr-only">Subnet</span><select id="event-subnet"><option value="">All subnets</option>' +
       SUBNETS.map(subnet => '<option value="' + subnet.netuid + '">SN' + subnet.netuid + ' ' + escape(subnet.name) + '</option>').join('') + '</select></label>' +
-      '<div class="switcher" id="event-kinds"></div>' +
-      '<button type="button" class="button push-right" id="browser-alerts"></button></div>' +
-      '<div class="table-note" id="browser-alert-note"></div><div id="event-results"></div></section>';
+      '<div class="switcher" id="event-kinds"></div></div>' +
+      '<div id="event-results"></div></section>';
     const select = root.querySelector('#event-subnet');
     select.value = view.subnet;
     select.addEventListener('change', () => { view.subnet = select.value; view.page = 1; this.update(); });
@@ -74,23 +72,34 @@ export const eventsView = {
     });
   },
   update() {
-    document.getElementById('event-kinds').innerHTML = switcher(EVENT_KINDS, view.kind, 'event-kind');
+    const all = (state.data.events?.data || []).filter(event => !view.subnet || String(event.netuid) === view.subnet);
+    // Kinds without events are left out, except the one that is selected.
+    const kinds = EVENT_KINDS.map(([id, label]) => [id, label, all.filter(event => matchesKind(event, id)).length])
+      .filter(([id, , count]) => count || id === 'all' || id === view.kind).map(([id, label, count]) => [id, state.data.events ? label + ' ' + count : label]);
+    const tabs = document.getElementById('event-kinds');
+    const tabHtml = switcher(kinds, view.kind, 'event-kind');
+    if (tabs.markup !== tabHtml) {
+      const focused = tabs.contains(document.activeElement);
+      tabs.markup = tabHtml;
+      tabs.innerHTML = tabHtml;
+      if (focused) tabs.querySelector('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    }
     const button = document.getElementById('browser-alerts');
     const supported = 'Notification' in window && window.isSecureContext;
-    button.textContent = alertsEnabled() ? 'Stop browser alerts' : 'Browser alerts';
+    button.textContent = alertsEnabled() ? 'Stop browser alerts' : 'Turn on browser alerts';
     button.disabled = !supported;
     document.getElementById('browser-alert-note').textContent = !supported ? 'Browser notifications are unavailable here. Telegram alerts still work.' :
       Notification.permission === 'denied' ? 'Notifications are blocked in this browser’s site settings.' :
-      alertsEnabled() ? 'Browser alerts are on while a tab of this page is open.' : 'Alerts go to Telegram. You can also get them as browser notifications while this page is open.';
+      alertsEnabled() ? 'Alerts go to Telegram, and to this browser while the page is open.' : 'Every change the monitor records. Alerts also go to Telegram.';
     const feed = state.data.events;
     const results = document.getElementById('event-results');
     if (!feed) { results.innerHTML = empty(state.errors.events || 'Loading events…'); return; }
-    const rows = (feed.data || []).filter(event => (!view.subnet || String(event.netuid) === view.subnet) && matchesKind(event, view.kind));
+    const rows = all.filter(event => matchesKind(event, view.kind));
     view.page = Math.max(1, Math.min(view.page, Math.ceil(rows.length / PAGE)));
     const start = (view.page - 1) * PAGE;
     results.innerHTML = (feed.note ? '<div class="table-note">' + escape(feed.note) + '</div>' : '') +
       (feed.baseline && !feed.data.length ? '<div class="table-note">The first snapshot set the baseline. Changes from the next build onwards appear here.</div>' : '') +
-      eventList(rows.slice(start, start + PAGE)) +
+      eventList(rows.slice(start, start + PAGE), { byDay: true }) +
       (rows.length > PAGE ? pager('event-page', (start + 1) + '–' + Math.min(rows.length, start + PAGE) + ' of ' + rows.length, start > 0, start + PAGE < rows.length) : '');
   },
 };

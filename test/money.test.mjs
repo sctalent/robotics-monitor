@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { alphaToTao, chainQuote, dailyAllocation, taoText } from '../public/lib/money.js';
+import { alphaToTao, chainQuote, dailyAllocation, taoCompact, taoText } from '../public/lib/money.js';
 import { competitionIsRunning } from '../public/lib/competitions.js';
 import { historyWindow } from '../public/lib/history.js';
 import { serverSource } from '../scripts/bundle.mjs';
@@ -30,6 +30,11 @@ test('old on-chain quotes are retained with stale status, and tiny values do not
   assert.equal(taoText(.00000001), '0.00000001 TAO-eq');
   assert.equal(taoText(1e-15), '1.00e-15 TAO-eq');
   assert.equal(taoText(1234.56789), '1,234.56789 TAO-eq');
+});
+
+test('compact amounts stay short without turning small earnings into zero', () => {
+  for (const [value, text] of [[null, '—'], [NaN, '—'], [0, '0'], [1234.56, '1,235'], [45.834188, '45.83'], [.110852, '0.1109'], [.000515, '0.00052'],
+    [.00000001, '1.0e-8'], [-6.7, '-6.70']]) assert.equal(taoCompact(value), text);
 });
 
 test('allocation budgets convert alpha issuance, keep withholding separate and include gamma', () => {

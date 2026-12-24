@@ -1,23 +1,22 @@
 import { competitionChoices, competitionIsArchived, competitionSections, competitionStatus, podiumShares, selectCompetition } from '../lib/competitions.js';
 import { matchIdentity } from '../lib/roles.js';
 import { chainOf, graphOf, load as loadFeed, note, overviewOf, state } from '../lib/store.js';
-import { badge, date, empty, escape, link, number, relative, score, share, table, when } from '../lib/ui.js';
-import { competitionStandings, nextStep, who } from './common.js';
+import { badge, date, empty, escape, link, money, number, relative, score, share, switcher, table, timestamp } from '../lib/ui.js';
+import { competitionStandings, nextStep, scheduleTrack, who } from './common.js';
 import { bindDetails, renderDetailSections } from './details.js';
-import { alphaToTao, dailyAllocation, taoText } from '../lib/money.js';
+import { alphaToTao, dailyAllocation } from '../lib/money.js';
 import { quoteOf, valuationNote } from '../lib/valuation.js';
 
-const count = value => Number.isFinite(value) ? number.format(value) : 'Not published';
-
+// The reward published for one competition, with the basis it was published on.
 function emission(item, netuid) {
   const rewards = item.rewards || {};
   const quote = quoteOf(netuid);
   const gross = dailyAllocation(chainOf(netuid)).minerGross;
-  if (Number.isFinite(rewards.dailyAlpha)) return taoText(alphaToTao(rewards.dailyAlpha, quote)) + ' / day (reported)';
-  if (Number.isFinite(rewards.targetShare)) return taoText(gross == null ? null : gross * rewards.targetShare) + ' / day (target)';
-  if (Number.isFinite(rewards.configuredShare)) return taoText(gross == null ? null : gross * rewards.configuredShare) + ' / day (configured)';
-  if (Number.isFinite(rewards.poolAlpha)) return taoText(alphaToTao(rewards.poolAlpha, quote)) + ' season pool';
-  return 'Not published per competition';
+  if (Number.isFinite(rewards.dailyAlpha)) return { value: alphaToTao(rewards.dailyAlpha, quote), unit: 'TAO-eq / day', basis: 'Reported by the project' };
+  if (Number.isFinite(rewards.targetShare)) return { value: gross == null ? null : gross * rewards.targetShare, unit: 'TAO-eq / day', basis: 'Target, ' + share(rewards.targetShare) + ' of miners' };
+  if (Number.isFinite(rewards.configuredShare)) return { value: gross == null ? null : gross * rewards.configuredShare, unit: 'TAO-eq / day', basis: 'Configured, ' + share(rewards.configuredShare) + ' of miners' };
+  if (Number.isFinite(rewards.poolAlpha)) return { value: alphaToTao(rewards.poolAlpha, quote), unit: 'TAO-eq', basis: 'Season pool' };
+  return null;
 }
 
 function seasonCompetition(row, current) {
@@ -50,55 +49,68 @@ function openRobotoResults(item) {
   if (feed) sections.push({ type: 'table', title: 'Submissions', search: true, rowNote: 'reason',
     note: 'Published records for this season only. Submission times use your local time zone.',
     columns: [['submitted', 'Submission time', 'timestamp'], ['uid', 'UID', 'uid'], ['role', 'Role now', 'role'], ['hotkey', 'Hotkey', 'hotkey'],
-      ['model', 'Model', 'text'], ['status', 'State', 'badge'], ['score', 'Score', 'score'], ['reason', 'Rejection reason', 'text']],
+      ['model', 'Model or task', 'text'], ['status', 'State', 'badge'], ['score', 'Score', 'score'], ['reason', 'Rejection reason', 'text']],
     rows: feed.data.map(row => ({ submitted: row.submittedAt, uid: row.uid, hotkey: row.hotkey, model: row.model || row.taskId, status: row.status, score: row.score, reason: row.rejection }))
       .sort((a, b) => Date.parse(b.submitted) - Date.parse(a.submitted)) });
   const leaders = (Array.isArray(board?.data) ? board.data : board?.data?.rows) || [];
   if (leaders.length) sections.push({ type: 'table', title: 'Season results', search: true,
-    columns: [['rank', 'Rank', 'number'], ['uid', 'UID', 'uid'], ['role', 'Role now', 'role'], ['hotkey', 'Hotkey', 'hotkey'], ['status', 'State', 'badge'], ['score', 'Score', 'score']],
-    rows: leaders.map(row => ({ rank: row.rank, uid: row.uid ?? row.miner_uid, hotkey: row.hotkey || row.miner?.hotkey,
+    columns: [['rank', 'Rank', 'number'], ['task', 'Task', 'text'], ['uid', 'UID', 'uid'], ['role', 'Role now', 'role'], ['hotkey', 'Hotkey', 'hotkey'], ['status', 'State', 'badge'], ['score', 'Score', 'score']],
+    rows: leaders.map(row => ({ rank: row.rank, task: row.summary?.title || row.task_id, uid: row.uid ?? row.miner_uid, hotkey: row.hotkey || row.miner?.hotkey,
       status: row.status, score: row.score?.mean ?? row.total_score ?? (typeof row.score === 'number' ? row.score : null) })) });
   return sections;
 }
 
-function rewardDetail(item, netuid) {
+function rewardDetail(item, netuid, notes) {
   const rewards = item.rewards || {};
   const shares = podiumShares(rewards.podiumSplit);
+  const quote = quoteOf(netuid);
+  const gross = dailyAllocation(chainOf(netuid)).minerGross;
   const facts = [
-    ...(Number.isFinite(rewards.totalAlpha) ? [['Reported total earnings at this quote', taoText(alphaToTao(rewards.totalAlpha, quoteOf(netuid)))]] : []),
-    ...(Number.isFinite(rewards.poolAlpha) ? [['Published season pool at this quote', taoText(alphaToTao(rewards.poolAlpha, quoteOf(netuid)))]] : []),
-    ...(rewards.status ? [['Reward status', rewards.status]] : []),
-    ...(shares.length ? [['Podium split', shares.map(share).join(' / ')]] : []),
-    ...(Number.isFinite(rewards.leaderShare) ? [['Leader bonus when eligible', taoText(dailyAllocation(chainOf(netuid)).minerGross == null ? null :
-      dailyAllocation(chainOf(netuid)).minerGross * rewards.leaderShare) + ' / day (' + share(rewards.leaderShare) + ')']] : []),
+    ...(Number.isFinite(rewards.totalAlpha) ? [['Reported total earnings at this quote', money(alphaToTao(rewards.totalAlpha, quote))]] : []),
+    ...(Number.isFinite(rewards.poolAlpha) ? [['Published season pool at this quote', money(alphaToTao(rewards.poolAlpha, quote))]] : []),
+    ...(rewards.status ? [['Reward status', escape(rewards.status)]] : []),
+    ...(shares.length ? [['Podium split', escape(shares.map(share).join(' / '))]] : []),
+    ...(Number.isFinite(rewards.leaderShare) ? [['Leader bonus when eligible', money(gross == null ? null : gross * rewards.leaderShare, 'TAO-eq / day') +
+      ' (' + share(rewards.leaderShare) + ')']] : []),
   ];
-  return '<details class="competition-disclosure"><summary>Reward details and valuation</summary>' +
-    (facts.length ? table(['Figure', 'Published value'], facts.map(([label, value]) => [escape(label), escape(value)])) : '') +
-    '<div class="table-note">' + escape(rewards.note || 'Competition reward figures use the subnet’s on-chain quote.') +
-    '</div>' + valuationNote(netuid, true) + '</details>';
+  return '<details class="competition-disclosure"><summary>Rewards and notes</summary>' +
+    (facts.length ? '<dl class="fact-list">' + facts.map(([label, value]) => '<div><dt>' + escape(label) + '</dt><dd>' + value + '</dd></div>').join('') + '</dl>' : '') +
+    (rewards.note ? '<div class="table-note">' + escape(rewards.note) + '</div>' : '') +
+    (notes ? '<div class="table-note">' + escape(notes) + '</div>' : '') + valuationNote(netuid, true) + '</details>';
 }
 
+// Only published figures get a tile; the rest is named once underneath, so an empty board does not look like a full one.
 function competitionSnapshot(item, netuid, champion) {
   const step = nextStep(item);
-  const milestone = step ? escape(step.label) + ' · ' + escape(relative(step.at)) : 'None scheduled';
+  const reward = emission(item, netuid);
+  const since = /^\d{4}-\d{2}-\d{2}T/.test(champion?.since || '') ? date(champion.since) : champion?.since;
   const stats = [
-    ['Leader', champion ? who(champion) : 'None published', Number.isFinite(champion?.score) ? 'Score ' + score(champion.score) : ''],
-    ['Submissions', count(item.entries), item.acceptingSubmissions === true ? 'Accepting entries' : item.acceptingSubmissions === false && !item.testMode ? 'Entries closed' : ''],
-    ['Next milestone', milestone, step ? when(step.at) : ''],
-    ['Competition reward', escape(emission(item, netuid)), '<a href="#sn/' + netuid + '/emissions">Subnet emissions ↗</a>'],
-  ];
-  return '<div class="competition-snapshot"><div class="competition-title"><h2>' + link(item.url, item.name) + '</h2>' + badge(competitionStatus(item)) + '</div>' +
-    '<dl class="competition-facts">' + stats.map(([label, value, detail]) => '<div><dt>' + label + '</dt><dd>' + value +
-      (detail ? '<small>' + detail + '</small>' : '') + '</dd></div>').join('') + '</dl></div>';
+    champion && ['Leader', who(champion), [Number.isFinite(champion.score) ? 'Score ' + score(champion.score) : '', since ? 'since ' + since : ''].filter(Boolean).join(' · ')],
+    Number.isFinite(item.entries) && ['Submissions', number.format(item.entries), item.acceptingSubmissions === true ? 'Accepting entries' : item.acceptingSubmissions === false && !item.testMode ? 'Entries closed' : ''],
+    step && ['Next milestone', escape(relative(step.at)), step.label + ' · ' + date(step.at)],
+    reward && ['Reward', money(reward.value, reward.unit), reward.basis],
+  ].filter(Boolean);
+  const missing = [!champion && 'leader', !Number.isFinite(item.entries) && 'submission count', !step && !competitionIsArchived(item) && 'upcoming dates', !reward && 'reward for this competition'].filter(Boolean);
+  return '<div class="competition-title"><h2>' + escape(item.name) + '</h2>' + badge(competitionStatus(item)) + (item.url ? link(item.url, 'Open source ↗', 'detail-link') : '') + '</div>' +
+    (stats.length ? '<div class="stat-row inset">' + stats.map(([label, value, detail]) => '<div class="stat"><span>' + label + '</span><strong>' + value +
+      '</strong><small>' + escape(detail) + '</small></div>').join('') + '</div>' : '') +
+    (missing.length ? '<div class="table-note">Not published: ' + escape(missing.join(', ')) + '. <a href="#sn/' + netuid + '/emissions">See subnet emissions</a></div>' : '') +
+    scheduleTrack(item.schedule);
+}
+
+function railItem(row, netuid, selected) {
+  const step = nextStep(row);
+  const reward = emission(row, netuid);
+  const meta = [Number.isFinite(row.entries) ? number.format(row.entries) + (row.entries === 1 ? ' submission' : ' submissions') : '', row.champion ? 'leader ' + who(row.champion) : ''].filter(Boolean).join(' · ');
+  return '<li><button type="button" data-pick-competition="' + escape(row.id) + '"' + (String(row.id) === selected ? ' aria-current="true"' : '') + '><strong>' + escape(row.name) + '</strong>' +
+    '<span class="rail-line">' + badge(competitionStatus(row)) + (step ? '<small title="' + escape(step.label + ' · ' + timestamp(step.at)) + '">' + escape(step.label + ' ' + relative(step.at)) + '</small>' : '') + '</span>' +
+    (meta || reward ? '<span class="rail-line"><small>' + meta + '</small>' + (reward ? '<small>' + money(reward.value, reward.unit) + '</small>' : '') + '</span>' : '') + '</button></li>';
 }
 
 export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
-  body.innerHTML = '<div class="competition-picker"><label>Competition <select id="competition-select" disabled></select></label>' +
-    '<label><span class="sr-only">Competition catalog</span><select id="competition-scope"><option value="current">Current</option>' +
-    '<option value="archive">Archive</option></select></label></div><div id="competition-notice"></div>' +
-    '<div id="competition-result"></div>' +
-    '<details class="competition-disclosure"><summary>Compare competitions</summary><div id="competition-summary"></div></details>' +
-    '<div id="competition-rewards"></div><div id="competition-standings"></div><div id="competition-records"></div>';
+  body.innerHTML = '<div class="competition-layout"><aside class="competition-rail" aria-label="Competitions" hidden><div class="switcher" id="competition-scope" role="group" aria-label="Competition catalog"></div>' +
+    '<label class="rail-select"><span class="sr-only">Competition</span><select id="competition-select" disabled></select></label><ul id="competition-list"></ul></aside>' +
+    '<div class="competition-main"><div id="competition-notice"></div><div id="competition-result"></div><div id="competition-standings"></div><div id="competition-records"></div><div id="competition-rewards"></div></div></div>';
   const $ = id => body.querySelector('#competition-' + id);
   const records = $('records');
   bindDetails(records);
@@ -146,31 +158,38 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
     if (!last?.every((value, i) => value === inputs[i])) {
       last = inputs;
       $('notice').innerHTML = (subnet?.staleCompetitions ? '<div class="notice">Competition data is delayed. Showing the last good results.</div>' : '') +
-        (subnet?.note ? '<div class="table-note">' + escape(subnet.note) + '</div>' : '') + note('details-' + meta.netuid) +
+        note('details-' + meta.netuid) +
         (!feed && state.errors['details-' + meta.netuid] ? '<div class="notice">' + escape(state.errors['details-' + meta.netuid]) + '</div>' : '') +
         (meta.netuid === 80 ? note('sn80-submissions-' + selected) + note('sn80-season-' + selected) : '');
-      $('summary').innerHTML = visible.length ? table(['Competition', 'Status', ['Submissions'], 'Leader', 'Emission / allocation (TAO-eq)'], visible.map(row => [
-        '<button class="competition-link" type="button" data-pick-competition="' + escape(row.id) + '">' + escape(row.name) + '</button>',
-        badge(competitionStatus(row)), [count(row.entries)], who(fill(row.champion)), escape(emission(row, meta.netuid)),
-      ])) : empty(subnet ? 'No public competitions are listed for this subnet.' : 'Loading competitions…');
-      const select = $('select');
       const options = visible.map(row => '<option value="' + escape(row.id) + '">' + escape(row.name) + '</option>').join('');
-      if (select.markup !== options) { select.markup = options; select.innerHTML = options; }
+      const select = $('select');
+      const list = visible.map(row => railItem({ ...row, champion: fill(row.champion) }, meta.netuid, selected)).join('');
+      const archived = choices.filter(competitionIsArchived).length;
+      const scopes = archived && archived < choices.length ? switcher([['current', 'Current ' + (choices.length - archived)], ['archive', 'Archive ' + archived]], scope || 'current', 'competition-scope') : '';
+      for (const [element, html] of [[select, options], [$('list'), list], [$('scope'), scopes]]) {
+        if (element.markup === html) continue;
+        // Redrawing the list on a chain update must not drop keyboard focus.
+        const focused = element.contains(document.activeElement) ? { ...document.activeElement.dataset } : null;
+        element.markup = html;
+        element.innerHTML = html;
+        if (focused) [...element.querySelectorAll('button')].find(button => Object.entries(focused).every(([key, value]) => button.dataset[key] === value))?.focus({ preventScroll: true });
+      }
       select.disabled = !item;
       if (item) select.value = selected;
-      $('scope').value = scope || 'current';
-      $('scope').disabled = !choices.some(competitionIsArchived) || !choices.some(row => !competitionIsArchived(row));
+      $('scope').hidden = !scopes;
+      body.querySelector('.competition-rail').hidden = choices.length < 2;
+      body.querySelector('.competition-layout').classList.toggle('single', choices.length < 2);
       const champion = fill(item?.champion);
       const result = item ? competitionSnapshot(item, meta.netuid, champion)
-        : empty(catalogLoading && selected ? 'Loading the selected competition…' : subnet ? 'No public competitions listed.' : 'Loading competitions…');
+        : catalogLoading && selected ? empty('Loading the selected competition…') : !subnet ? empty('Loading competitions…') :
+          '<div class="empty-state"><h2>No public competitions</h2><p>' + escape(subnet.note || 'This subnet lists no competitions right now.') + '</p><div>' +
+          '<a class="button" href="#sn/' + meta.netuid + '/emissions">Emissions</a><a class="button" href="#sn/' + meta.netuid + '/miners">Miners</a><a class="button" href="#sn/' + meta.netuid + '/github">GitHub</a></div></div>';
       const counts = Object.entries(item?.entryCounts || {}).filter(([, n]) => Number.isFinite(n)).map(([name, n]) =>
         number.format(n) + ' ' + name.replace(/[A-Z]/g, char => ' ' + char.toLowerCase()).replaceAll('_', ' '));
       const notes = [item?.kind, ...counts, subnet?.note].filter(Boolean).join(' · ');
-      const sourceNotes = notes ? '<details class="competition-disclosure"><summary>Competition notes</summary><div class="table-note">' +
-        escape(notes) + '</div></details>' : '';
-      const rewards = item ? rewardDetail(item, meta.netuid) : '';
+      const rewards = item ? rewardDetail(item, meta.netuid, notes) : '';
       const standings = item ? competitionStandings({ ...item, champion, leaders: item.leaders?.map(fill) }) : '';
-      for (const [id, html] of [['result', result], ['rewards', rewards], ['standings', standings + sourceNotes]]) {
+      for (const [id, html] of [['result', result], ['rewards', rewards], ['standings', standings]]) {
         const element = $(id);
         if (element.markup === html) continue;
         const open = selected === element.competitionId ? [...element.querySelectorAll('details[open]')]
@@ -185,15 +204,17 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
       const current = item && !competitionIsArchived(item);
       let sections = item ? competitionSections(feed?.data?.tabs, selected).filter(section => section.rows.length || (current && /submissions/i.test(section.title))) : [];
       if (meta.netuid === 80 && item) sections = openRobotoResults(item);
+      // The page already names the competition, so its own tables do not repeat it on every row.
+      sections = sections.map(section => ({ ...section, columns: section.columns.filter(([, label, kind]) =>
+        !(['link', 'text'].includes(kind) && /^(Competition|Challenge|Board|Family|Tournament)$/.test(label))) }));
       const snapshot = meta.netuid === 80 ? state.data['sn80-submissions-' + selected] : feed;
       if (item && sections.length) renderDetailSections(records, meta.netuid, sections,
-        'competition:' + meta.netuid + ':' + selected + ':' + snapshot?.checkedAt + ':' + (state.data['sn80-season-' + selected]?.checkedAt || ''), '<h3 class="split-heading">Results for this competition</h3>' +
-        (snapshot?.checkedAt ? '<div class="table-note">Results snapshot ' + escape(date(snapshot.checkedAt)) + '.</div>' : ''), 'competition:' + meta.netuid + ':' + selected);
+        'competition:' + meta.netuid + ':' + selected + ':' + snapshot?.checkedAt + ':' + (state.data['sn80-season-' + selected]?.checkedAt || ''), '', 'competition:' + meta.netuid + ':' + selected);
       else {
         delete records.dataset.detail;
         records.sections = [];
         records.innerHTML = item ? empty(state.errors['sn80-submissions-' + selected] ||
-          (meta.netuid === 80 && !snapshot ? 'Loading this season’s submissions…' : 'No detailed public records for this competition in the latest snapshot. Published standings are shown above.')) : '';
+          (meta.netuid === 80 && !snapshot ? 'Loading this season’s submissions…' : standings ? 'No submission records are published for this competition.' : 'No standings or submission records are published for this competition.')) : '';
       }
       // Changing the selected board also changes the history window, including archived contests.
       const nextKey = selected + ':' + (item?.schedule || []).map(step => step.at).join('|');
@@ -205,9 +226,9 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
     history.replaceState(null, '', '#sn/' + meta.netuid + '/competitions/' + encodeURIComponent(selected));
     body.dispatchEvent(new CustomEvent('competitionchange'));
   };
-  $('scope').addEventListener('change', event => {
-    const archived = event.target.value === 'archive';
-    const first = catalog.find(row => competitionIsArchived(row) === archived);
+  $('scope').addEventListener('click', event => {
+    const target = event.target.closest('button')?.dataset.competitionScope;
+    const first = target && catalog.find(row => competitionIsArchived(row) === (target === 'archive'));
     if (first) choose(first.id);
   });
   $('select').addEventListener('change', event => choose(event.target.value));

@@ -1,7 +1,7 @@
 // Pieces shared by the overview, the events page and the subnet pages.
 import { matchIdentity } from '../lib/roles.js';
 import { chainIsLive, chainOf, graphOf } from '../lib/store.js';
-import { badge, date, empty, escape, keyCell, link, relative, score, short, table, timestamp, when } from '../lib/ui.js';
+import { ago, badge, date, empty, escape, exactTime, keyCell, link, relative, score, short, table, timestamp } from '../lib/ui.js';
 import { competitionIsRunning } from '../lib/competitions.js';
 import { dailyAllocation } from '../lib/money.js';
 
@@ -25,6 +25,13 @@ export function chainSource(chain) {
 export function roleBadge(role) {
   if (!role) return '—';
   return '<div class="badge-list">' + [].concat(role).map(item => badge(item)).join('') + '</div>';
+}
+
+// UID, roles and hotkey of one account in a single cell, so wide result tables keep their columns on screen.
+export function accountCell({ uid, role, hotkey }) {
+  if (uid == null && !hotkey) return '—';
+  return '<div class="account"><div>' + (uid == null ? '<span class="none">No UID</span>' : '<strong>#' + escape(uid) + '</strong>') +
+    (role && [].concat(role).length ? roleBadge(role) : '') + '</div>' + (hotkey ? keyCell(hotkey) : '') + '</div>';
 }
 
 // Current UID, coldkey and roles of a hotkey on a subnet, from its loaded metagraph (for live tables in the page).
@@ -70,36 +77,59 @@ export function matchesKind(event, kind) {
   return event.kind === kind;
 }
 
-export function eventList(events, { showSubnet = true } = {}) {
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+const clockFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+
+function dayLabel(at) {
+  const day = value => new Date(value).toDateString();
+  return day(at) === day(Date.now()) ? 'Today' : day(at) === day(Date.now() - 86400_000) ? 'Yesterday' : dayFormat.format(new Date(at));
+}
+
+function eventRow(event, byDay) {
+  const alert = event.severity === 'alert';
+  const time = byDay ? '<time datetime="' + escape(event.at) + '" title="' + escape(timestamp(event.at)) + '">' + escape(clockFormat.format(new Date(event.at))) + '</time>' : ago(event.at);
+  const subnet = event.netuid ? '<a class="subnet-id" href="#sn/' + event.netuid + '" title="' + escape(event.subnet) + '">SN' + event.netuid + '</a>' : '';
+  return '<li class="' + (alert ? 'is-alert' : '') + '"><span class="event-time">' + time + '</span><div class="event-main"><div class="event-title">' +
+    (event.url ? link(event.url, event.title) : '<strong>' + escape(event.title) + '</strong>') + '</div>' +
+    (event.detail ? '<p title="' + escape(event.detail) + '">' + escape(event.detail) + '</p>' : '') + '</div>' +
+    '<div class="event-tags">' + subnet + badge(event.kind) + (alert ? '<span class="badge alert" title="Also sent to Telegram">Alert</span>' : '') + '</div></li>';
+}
+
+// byDay groups a long log under day headings; otherwise each row shows how long ago it happened.
+export function eventList(events, { byDay = false } = {}) {
   if (!events.length) return empty('No events in this view yet. Events appear as the snapshots change.');
-  return '<ul class="activity-list event-list">' + events.map(event => '<li><span class="severity sev-' + escape(event.severity) + '" title="' +
-    escape(event.severity === 'alert' ? 'Alert · sent to Telegram' : 'Notice') + '"></span><div>' +
-    (event.url ? link(event.url, event.title) : '<strong>' + escape(event.title) + '</strong>') +
-    '<small class="activity-meta">' + escape([showSubnet ? (event.netuid ? 'SN' + event.netuid + ' ' + event.subnet : event.subnet) : null, event.detail].filter(Boolean).join(' · ')) +
-    '</small></div><div class="activity-tail">' + badge(event.kind) + '<small>' + when(event.at) + '</small></div></li>').join('') + '</ul>';
+  let day = null;
+  return '<ul class="event-list' + (byDay ? ' by-day' : '') + '">' + events.map(event => {
+    const label = byDay ? dayLabel(event.at) : null;
+    const heading = label !== day ? '<li class="event-day"><h2>' + escape(label) + '</h2></li>' : '';
+    day = label;
+    return heading + eventRow(event, byDay);
+  }).join('') + '</ul>';
+}
+
+// The published schedule as a track: what has passed, what comes next, what follows.
+export function scheduleTrack(schedule = []) {
+  if (!schedule.length) return '';
+  const steps = schedule.filter(step => Number.isFinite(Date.parse(step.at))).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const next = steps.findIndex(step => Date.parse(step.at) > Date.now());
+  return '<ol class="schedule-track" aria-label="Schedule">' + steps.map((step, index) => {
+    const phase = next === -1 || index < next ? 'past' : index === next ? 'next' : 'later';
+    return '<li class="' + phase + '"><strong>' + escape(step.label) + '</strong><span>' + escape(relative(step.at)) + '</span><time datetime="' + escape(step.at) +
+      '" title="' + escape(timestamp(step.at)) + '">' + escape(date(step.at)) + '</time></li>';
+  }).join('') + '</ol>';
 }
 
 export function competitionStandings(competition) {
-  const schedule = competition.schedule || [];
-  const finished = schedule.length && schedule.every(step => Date.parse(step.at) <= Date.now());
-  const steps = schedule.map(step => {
-    const past = Date.parse(step.at) <= Date.now();
-    return '<li class="' + (past ? 'past' : '') + '"><span>' + escape(step.label) + '</span><span>' + date(step.at) + ' · ' + escape(relative(step.at)) + '</span></li>';
-  }).join('');
-  const timeline = !steps ? '' : '<details class="competition-disclosure"><summary>' +
-    (finished ? 'Completed timeline' : 'Schedule') + '</summary><ul class="schedule-list">' + steps + '</ul></details>';
-  const submissionTimes = competition.leaders?.some(row => row.submittedAt);
-  const leaders = competition.leaders?.length ? table(['Rank', 'UID', 'Role', 'Hotkey', 'Coldkey', ['Score'], ...(submissionTimes ? ['Submission time'] : []), 'Detail'], competition.leaders.map(row => [
-    row.rank ?? '—', row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', roleBadge(row.role),
-    keyCell(row.hotkey), keyCell(row.coldkey), [score(row.score)],
-    ...(submissionTimes ? [row.submittedAt ? '<time class="nowrap" datetime="' + escape(row.submittedAt) + '">' + escape(timestamp(row.submittedAt)) + '</time>' : '—'] : []), escape(row.detail || ''),
-  ])) : empty(competition.champion ? 'Only the champion is published.' : 'No public standings yet.');
+  const leaders = competition.leaders || [];
   const champion = competition.champion;
-  const since = /^\d{4}-\d{2}-\d{2}T/.test(champion?.since || '') ? date(champion.since) : champion?.since;
-  return timeline + '<details class="competition-disclosure"><summary>Published standings</summary>' +
-    (competition.note ? '<div class="table-note">' + escape(competition.note) + '</div>' : '') +
-    (champion ? '<div class="champion-line"><strong>Leader ' + who(champion) + '</strong>' + roleBadge(champion.role) +
-      '<span>score ' + score(champion.score) + '</span>' + (since ? '<span>since ' + escape(since) + '</span>' : '') +
-      '<span class="champion-key">hotkey ' + keyCell(champion.hotkey) + '</span><span class="champion-key">coldkey ' + keyCell(champion.coldkey) + '</span></div>' : '') +
-    leaders + '</details>';
+  const listed = champion && leaders.some(row => champion.hotkey ? row.hotkey === champion.hotkey : row.uid === champion.uid);
+  if (!leaders.length && !champion) return '';
+  const submissionTimes = leaders.some(row => row.submittedAt);
+  const details = leaders.some(row => row.detail);
+  return '<h3 class="split-heading">Standings</h3>' +
+    (champion && !listed ? '<div class="champion-line"><span class="champion-key">Leader</span>' + accountCell(champion) + '<span class="champion-key">Coldkey ' + keyCell(champion.coldkey) + '</span></div>' : '') +
+    (leaders.length ? table([['Rank'], 'UID and hotkey', 'Coldkey', ['Score'], ...(submissionTimes ? ['Submitted'] : []), ...(details ? ['Detail'] : [])], leaders.map(row => [
+      [row.rank == null ? '—' : '<strong>' + escape(row.rank) + '</strong>'], accountCell(row), keyCell(row.coldkey), [score(row.score)],
+      ...(submissionTimes ? [exactTime(row.submittedAt)] : []), ...(details ? [escape(row.detail || '—')] : []),
+    ]), 'Standings') : '<div class="table-note">Only the leader is published.</div>');
 }

@@ -1,4 +1,6 @@
 // Formatting and HTML helpers shared by every view.
+import { taoCompact, taoText } from './money.js';
+
 const ICONS = {
   grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9m4.3 13a1.94 1.94 0 0 0 3.4 0"/>',
@@ -15,6 +17,7 @@ const ICONS = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
   search: '<circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
   star: '<path d="m12 3 2.7 5.7 6.3.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.6l6.3-.9L12 3Z"/>',
 };
 
@@ -38,7 +41,8 @@ const amountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 6, min
 export const spotFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 9, minimumFractionDigits: 6 });
 const percentFormat = new Intl.NumberFormat('en', { style: 'percent', maximumFractionDigits: 3 });
 const timestampFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZoneName: 'short' });
-export const quoteDateFormat = timestampFormat;
+const shortFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const shortYearFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 export const amt = value => typeof value === 'number' && Number.isFinite(value) ? amountFormat.format(value) : '—';
 export const pct = value => typeof value === 'number' && Number.isFinite(value) ? percentFormat.format(value) : '—';
@@ -48,7 +52,16 @@ export const tao = value => Number.isFinite(value) ? (value >= 100 ? number.form
 export const score = value => Number.isFinite(value) ? value.toFixed(4) : '—';
 export const toAlpha = value => value == null ? null : Number(value) / 1e9;
 export const timestamp = value => value && Number.isFinite(new Date(value).getTime()) ? timestampFormat.format(new Date(value)) : '—';
-export const date = timestamp;
+const exactFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const exactYearFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+// The year is left out only where it cannot be mistaken.
+const isNearby = at => at.getFullYear() === new Date().getFullYear() || Math.abs(at - Date.now()) < 120 * 86400_000;
+// Minutes are enough to read a page; the full timestamp with seconds and time zone goes in the title.
+export function date(value) {
+  const at = new Date(value);
+  if (!value || !Number.isFinite(at.getTime())) return '—';
+  return (isNearby(at) ? shortFormat : shortYearFormat).format(at);
+}
 export const short = value => value?.length > 20 ? value.slice(0, 8) + '…' + value.slice(-6) : value;
 export const empty = text => '<div class="empty">' + escape(text) + '</div>';
 
@@ -60,13 +73,34 @@ export function relative(at) {
   return ms >= 0 ? 'in ' + text : text + ' ago';
 }
 
-export function when(at) {
-  const text = timestamp(at);
-  if (text === '—') return text;
-  return '<time datetime="' + new Date(at).toISOString() + '" title="' + escape(relative(at)) + '">' + escape(text) + '</time>';
+function time(at, text, detail) {
+  if (timestamp(at) === '—') return '—';
+  return '<time datetime="' + new Date(at).toISOString() + '" title="' + escape(detail) + '">' + escape(text) + '</time>';
+}
+
+export function when(at) { return time(at, date(at), timestamp(at) + ' · ' + relative(at)); }
+// Submission times decide ties, so they keep their seconds.
+export function exactTime(at) {
+  const nearby = isNearby(new Date(at));
+  return time(at, timestamp(at) === '—' ? '' : (nearby ? exactFormat : exactYearFormat).format(new Date(at)), timestamp(at) + ' · ' + relative(at));
+}
+export function ago(at) { return time(at, relative(at), timestamp(at)); }
+
+// A TAO-equivalent amount, short on the page and exact in the title. Leave the unit out where the column header has it.
+export function money(value, unit = 'TAO-eq') {
+  if (!Number.isFinite(value)) return '<span class="none">Unavailable</span>';
+  return '<span class="money" title="' + escape(taoText(value)) + '">' + escape(taoCompact(value)) + (unit ? ' <small>' + escape(unit) + '</small>' : '') + '</span>';
+}
+
+// A thin magnitude bar behind a printed figure. The figure carries the value, so the bar is decorative.
+export function meter(value, max) {
+  const width = Number.isFinite(value) && max > 0 ? Math.max(0, Math.min(1, value / max)) * 100 : 0;
+  return '<span class="meter" aria-hidden="true"><i style="width:' + width.toFixed(1) + '%"></i></span>';
 }
 
 export function badge(value, label = String(value).replaceAll('_', ' ')) {
+  // Some projects publish states in capitals (ACCEPTED, DEVELOPMENT).
+  if (/^[A-Z ]{5,}$/.test(label)) label = label.toLowerCase();
   return '<span class="badge ' + escape(String(value).toLowerCase().replaceAll('_', '-').replaceAll(' ', '-')) + '">' + escape(label) + '</span>';
 }
 
@@ -76,8 +110,10 @@ export function badges(labels) {
 
 export function table(headers, rows, label = 'Results', rowNotes = null) {
   const labels = headers.map(item => escape(Array.isArray(item) ? item[0] : item));
-  const width = headers.length > 10 ? 'wide' : headers.length >= 8 ? 'comparison' : headers.length >= 4 ? 'medium' : 'narrow';
-  return '<div class="table-wrap"><table class="field-table field-table-' + width + '" role="table" aria-label="' + escape(label) +
+  // Each size switches from columns to one block per row below the width its columns need (styles.css).
+  const count = headers.length;
+  const size = count > 12 ? 'xl' : count > 9 ? 'l' : count > 7 ? 'm' : count > 4 ? 's' : 'xs';
+  return '<div class="table-wrap"><table class="field-table field-table-' + size + '" role="table" aria-label="' + escape(label) +
     '"><thead role="rowgroup"><tr role="row">' +
     headers.map((item, index) => '<th scope="col" role="columnheader"' + (Array.isArray(item) ? ' class="numeric"' : '') +
       '>' + labels[index] + '</th>').join('') +
@@ -85,7 +121,7 @@ export function table(headers, rows, label = 'Results', rowNotes = null) {
       const note = rowNotes?.values[rowIndex];
       const fields = cells.map((item, index) => '<td role="cell"' + (Array.isArray(item) ? ' class="numeric"' : '') +
         '><span class="field-label" aria-hidden="true">' + labels[index] + '</span><div class="field-value">' +
-        (Array.isArray(item) ? item[0] : item) + '</div></td>').join('');
+        ((Array.isArray(item) ? item[0] : item) === '—' ? '<span class="none">—</span>' : Array.isArray(item) ? item[0] : item) + '</div></td>').join('');
       const continuation = note ? '<tr class="field-note-row" role="row"><td role="cell" colspan="' + headers.length +
         '"><div class="field-note"><strong>' + escape(rowNotes.label) + '</strong> ' + escape(note) + '</div></td></tr>' : '';
       return '<tr role="row">' + fields + '</tr>' + continuation;

@@ -18,6 +18,16 @@ export function taoText(value, unit = 'TAO-eq') {
   return amount + ' ' + unit;
 }
 
+// The same amount for scanning: about three significant digits. Show the full figure from taoText beside or behind it.
+export function taoCompact(value) {
+  if (!Number.isFinite(value)) return '—';
+  const size = Math.abs(value);
+  if (size === 0) return '0';
+  if (size < .001) return size < 1e-6 ? value.toExponential(1) : String(Number(value.toPrecision(2)));
+  const digits = size >= 100 ? 0 : size >= 1 ? 2 : 4;
+  return new Intl.NumberFormat('en', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
+}
+
 export function dailyAllocation(chain) {
   const quote = chainQuote(chain);
   const split = chain?.emissionSplit;

@@ -1,8 +1,8 @@
 import { historySeries, historyWindow, inWindow, openingAt, seriesSegments } from '../lib/history.js';
 import { overviewOf, state } from '../lib/store.js';
-import { badge, empty, escape, link, number, spotFormat, switcher, table, timestamp } from '../lib/ui.js';
+import { badge, empty, escape, link, number, spotFormat, date, switcher, table, timestamp } from '../lib/ui.js';
 import { isOpen, leadCompetition } from './common.js';
-import { alphaToTao, taoText } from '../lib/money.js';
+import { alphaToTao, taoCompact, taoText } from '../lib/money.js';
 import { quoteOf, valuationNote } from '../lib/valuation.js';
 
 const DAY = 86_400_000;
@@ -46,7 +46,7 @@ function seriesChart(points, window, milestones, metric) {
   const x = at => (at - window.start) / (window.end - window.start) * 1000;
   const y = value => (upper - value) / (upper - lower) * 164;
   const labels = [upper, (upper + lower) / 2, lower];
-  const formatAxis = metric === METRICS.uids ? value => count(Math.round(value)) : metric.format;
+  const formatAxis = metric === METRICS.uids ? value => count(Math.round(value)) : metric === METRICS.price ? value => value.toPrecision(4) + ' τ' : taoCompact;
   const grid = labels.map((_, index) => {
     const height = index * 82;
     return '<line class="history-chart-grid" x1="0" x2="1000" y1="' + height + '" y2="' + height + '"/>';
@@ -60,17 +60,37 @@ function seriesChart(points, window, milestones, metric) {
       const point = segment[0];
       const position = x(point.at).toFixed(2);
       const height = y(point.value).toFixed(2);
-      return '<path class="history-chart-trace" d="M' + position + ' ' + height + 'h.1"/>';
+      return '<path class="history-chart-trace history-chart-dot" d="M' + position + ' ' + height + 'h.1"/>';
     }
     const plot = segment.map(point => x(point.at).toFixed(2) + ',' + y(point.value).toFixed(2)).join(' ');
     return '<polyline class="history-chart-trace" points="' + plot + '"/>';
   }).join('');
   const middle = Math.round((window.start + window.end) / 2);
-  return '<figure class="history-chart" role="img" aria-label="' + escape(metric.label + ' · ' + points.length + ' daily readings') + '">' +
+  const readings = points.map(point => [Math.round(x(point.at)) / 1000, Math.round(y(point.value) * 10) / 10, shortDate.format(point.at), metric.format(point.value)]);
+  return '<figure class="history-chart" role="img" data-readings="' + escape(JSON.stringify(readings)) + '" aria-label="' + escape(metric.label + ' · ' + points.length + ' daily readings') + '">' +
     '<div class="history-chart-scale" aria-hidden="true">' + labels.map(value => '<span>' + escape(formatAxis(value)) + '</span>').join('') + '</div>' +
     '<div class="history-chart-plot"><svg aria-hidden="true" viewBox="0 0 1000 164" preserveAspectRatio="none">' + grid + steps + trace + '</svg>' +
+    '<div class="history-chart-cursor" hidden><i></i><span></span></div>' +
     '<div class="history-chart-dates" aria-hidden="true">' + [window.start, middle, window.end].map(at => '<span>' + escape(markerLabel(at, window)) + '</span>').join('') +
     '</div></div></figure>';
+}
+
+// Hovering or dragging anywhere on the plot reads the nearest day.
+function readChart(event) {
+  const plot = event.target.closest?.('.history-chart-plot');
+  if (!plot) return;
+  const cursor = plot.querySelector('.history-chart-cursor');
+  if (event.type === 'pointerleave') { cursor.hidden = true; return; }
+  const box = plot.getBoundingClientRect();
+  const at = (event.clientX - box.left) / box.width;
+  const readings = JSON.parse(plot.closest('.history-chart').dataset.readings);
+  const [left, top, day, value] = readings.reduce((best, point) => Math.abs(point[0] - at) < Math.abs(best[0] - at) ? point : best);
+  cursor.hidden = false;
+  cursor.classList.toggle('flip', left > .6);
+  cursor.style.left = left * 100 + '%';
+  cursor.querySelector('i').style.top = top + 'px';
+  const label = cursor.querySelector('span');
+  label.replaceChildren(Object.assign(document.createElement('strong'), { textContent: value }), day);
 }
 
 function historyChart(feed, error, metricId, window, milestones, netuid) {
@@ -107,7 +127,7 @@ function milestoneStrip(milestones) {
   if (!milestones.length) return '';
   return '<ol class="history-milestones" aria-label="Published milestones">' + milestones.slice().sort((a, b) => a.at - b.at).map(item =>
     '<li><span class="history-timeline-mark scheduled" aria-hidden="true"></span><strong>' + escape(item.label) +
-    '</strong><time datetime="' + new Date(item.at).toISOString() + '">' + escape(timestamp(item.at)) + '</time></li>').join('') + '</ol>';
+    '</strong><time datetime="' + new Date(item.at).toISOString() + '">' + escape(date(item.at)) + '</time></li>').join('') + '</ol>';
 }
 
 function timeline(milestones, events, feed, recent, window, limit, error) {
@@ -148,6 +168,8 @@ export function mountHistory(root, netuid, competitionId = null) {
     '<section class="panel section-block"><div class="panel-heading"><div><h2>Timeline</h2><p>Scheduled milestones and recorded subnet events for this window.</p></div></div>' +
     '<div id="history-timeline"></div></section>';
   const $ = id => root.querySelector('#history-' + id);
+  $('chart').addEventListener('pointermove', readChart);
+  $('chart').addEventListener('pointerleave', readChart, true);
   $('ranges').innerHTML = switcher(RANGES, 'auto', 'history-range');
   $('metrics').innerHTML = switcher(METRIC_OPTIONS, 'price', 'history-metric');
   $('competition').addEventListener('change', event => {
@@ -196,8 +218,8 @@ export function mountHistory(root, netuid, competitionId = null) {
     const fallback = view.range === 'auto' && !window.round;
     const opening = openingAt(competition);
     $('window').textContent = (window.round ? 'Since the published opening' : view.range === '30' ? 'Last 30 days' : 'Last 7 days') +
-      ' · ' + timestamp(window.start) + '–' + timestamp(window.end) +
-      (fallback && competition ? (opening > now ? ' · Opens ' + timestamp(opening) : ' · Opening date unavailable') : '');
+      ' · ' + date(window.start) + ' – ' + date(window.end) +
+      (fallback && competition ? (opening > now ? ' · Opens ' + date(opening) : ' · Opening date unavailable') : '');
     const milestones = (competition?.schedule || []).map(step => ({ ...step, at: Date.parse(step.at) }))
       .filter(step => inWindow(step.at, window));
     const chart = $('chart');

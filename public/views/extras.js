@@ -1,8 +1,8 @@
 // Subnet-specific tabs. Only OpenRoboto (SN80) publishes enough to support them today:
 // every season with its leaderboard, the full submission history, and settlement payouts.
 import { graphOf, load as loadFeed, note, state, unavailable } from '../lib/store.js';
-import { amt, badge, date, empty, escape, icon, keyCell, link, number, pager, pct, table, toAlpha } from '../lib/ui.js';
-import { identityFor, roleBadge } from './common.js';
+import { amt, badge, date, empty, escape, exactTime, icon, keyCell, link, number, pager, pct, table, toAlpha } from '../lib/ui.js';
+import { accountCell, identityFor, roleBadge } from './common.js';
 import { alphaToTao, taoText } from '../lib/money.js';
 import { alphaTao, quoteOf, valuationNote } from '../lib/valuation.js';
 
@@ -58,12 +58,11 @@ function seasonTable(track, info) {
   }
   const records = info.data?.rows || [];
   if (!records.length) return empty('No published scores in this season.');
-  return table(['Rank', 'Submission UID', 'Current UID', 'Role', 'Hotkey', 'Coldkey', track === 'sim' ? 'Model' : 'Qualification', ['Score']], records.map(row => {
+  return table([['Rank'], 'Submission UID', 'Current UID and hotkey', 'Coldkey', track === 'sim' ? 'Model' : 'Qualification', ['Score']], records.map(row => {
     const hotkey = row.hotkey || row.miner?.hotkey;
     const who = identityFor(80, hotkey);
     return [
-    row.rank ?? '—', row.uid ?? row.miner_uid ?? '—', who?.uid == null ? '—' : '<strong>#' + who.uid + '</strong>', who ? roleBadge(who.roles) : '—',
-    keyCell(hotkey), keyCell(who?.coldkey),
+    [row.rank ?? '—'], row.uid ?? row.miner_uid ?? '—', accountCell({ uid: who?.uid, role: who?.roles, hotkey }), keyCell(who?.coldkey),
     track === 'sim' ? escape(row.model?.name || '—') : row.qualified ? badge('Qualified') : '—',
     [track === 'sim' ? pct(row.score?.mean) : row.total_score == null ? '—' : row.total_score + ' / ' + row.planned],
   ];
@@ -171,18 +170,18 @@ const submissions = {
     const visible = matches.slice(start, start + size);
     body.querySelector('#submission-meta').textContent = number.format(matches.length) + ' matches · ' + number.format(rows.length) + ' submissions · ' +
       available.length + ' of ' + selected.length + ' seasons loaded';
-    body.querySelector('#submission-results').innerHTML = '<div class="table-note">UIDs reflect the submission record. Coldkeys are matched to the current metagraph. Private egocentric uploads are listed in ' +
-      link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>' +
-      (visible.length ? table(['Submission time', 'Submission', 'Status', ['Score'], 'Season', 'Submission UID', 'Role now', 'Hotkey', 'Current coldkey'], visible.map(row => {
+    body.querySelector('#submission-results').innerHTML = (visible.length ? table(['Submission time', 'Submission', 'Status', ['Score'], 'Season', 'UID and hotkey', 'Current coldkey'], visible.map(row => {
         const task = row.taskId ? link('https://api.openroboto.ai/api/v1/submissions/' + encodeURIComponent(row.taskId), row.taskId.slice(0, 8) + '…', 'detail-link mono') : '';
         const model = row.model ? link('https://huggingface.co/' + row.model.split('/').map(encodeURIComponent).join('/'), row.model, 'detail-link') : '';
         const who = identityFor(80, row.hotkey);
-        return [date(row.submittedAt), (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
+        return [exactTime(row.submittedAt), (model || task || '—') + (model && task ? '<small class="detail-label">' + task + '</small>' : ''),
           row.status ? badge(row.status, statusLabel(row.status)) : '—', [amt(row.score)], escape(row.season.label),
-          row.uid == null ? '—' : '<strong>#' + escape(row.uid) + '</strong>', who ? roleBadge(who.roles) : '—', keyCell(row.hotkey), keyCell(row.coldkey)];
+          accountCell({ uid: row.uid, role: who?.roles, hotkey: row.hotkey }), keyCell(row.coldkey)];
       }), 'OpenRoboto submissions', { label: 'Rejection reason', values: visible.map(row => row.rejection) }) +
         pager('submission-page', (start + 1) + '–' + (start + visible.length) + ' of ' + matches.length, start > 0, start + size < matches.length)
-        : empty(ui.loading || available.length < selected.length ? 'Loading public submissions…' : search || status ? 'No submissions match these filters.' : 'No public submissions in this view.'));
+        : empty(ui.loading || available.length < selected.length ? 'Loading public submissions…' : search || status ? 'No submissions match these filters.' : 'No public submissions in this view.')) +
+      '<div class="table-note">UIDs reflect the submission record. Roles and coldkeys are matched to the current metagraph. Private egocentric uploads are listed in ' +
+      link('https://shift.openroboto.ai/home', 'OpenRoboto Shift ↗') + ' after sign-in.</div>';
   },
 };
 

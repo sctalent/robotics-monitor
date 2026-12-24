@@ -1,10 +1,12 @@
 // Home: every followed subnet side by side (robotics first, then the ones watched alongside), what changed, and what comes next.
 import { isRobotics, SUBNETS } from '../lib/subnets.js';
 import { chainIsLive, chainOf, overview, state, STATIC } from '../lib/store.js';
-import { badge, date, empty, escape, link, relative, share, table, tao, when } from '../lib/ui.js';
+import { ago, badge, date, empty, escape, link, meter, money, relative, share, table, tao, timestamp } from '../lib/ui.js';
 import { eventList, healthState, isOpen, leadCompetition, minerTaoPerDay, nextStep, who } from './common.js';
 import { competitionStatus } from '../lib/competitions.js';
 import { dailyAllocation, taoText } from '../lib/money.js';
+
+const DAY = 86400_000;
 
 function competitionHref(subnet, item) {
   return '#sn/' + subnet.netuid + '/competitions' + (item ? '/' + encodeURIComponent(item.id) : '');
@@ -12,7 +14,7 @@ function competitionHref(subnet, item) {
 
 function compactStep(step) {
   return step ? '<span>' + escape(step.label) + '</span><time datetime="' + escape(step.at) +
-    '" title="' + escape(date(step.at)) + '">' + escape(relative(step.at)) + '</time>' : '—';
+    '" title="' + escape(timestamp(step.at)) + '">' + escape(relative(step.at)) + '</time>' : '—';
 }
 
 function upcomingSteps(subnets) {
@@ -20,33 +22,51 @@ function upcomingSteps(subnets) {
     .filter(item => item.step).sort((a, b) => Date.parse(a.step.at) - Date.parse(b.step.at));
 }
 
-function attention(subnets, events) {
-  const deadline = upcomingSteps(subnets).find(({ step }) => Date.parse(step.at) <= Date.now() + 86400_000);
-  const latest = (events || []).find(event => event.severity === 'alert' && event.kind !== 'source' &&
-    Date.parse(event.at) >= Date.now() - 86400_000);
-  const delayed = subnets.filter(subnet => subnet.health.some(source => !source.ok));
-  const rows = [];
-  if (deadline) {
-    const { subnet, competition, step } = deadline;
-    rows.push(['Due within 24 h', competitionHref(subnet, competition), subnet.name + ' · ' + competition.name, compactStep(step)]);
-  }
-  if (delayed.length) {
-    const first = delayed[0];
-    const sources = first.health.filter(source => !source.ok).map(source => source.name).join(', ');
-    rows.push(['Source delayed', '#sn/' + first.netuid + '/emissions', first.name + ' · ' + sources,
-      delayed.length > 1 ? '+' + (delayed.length - 1) + ' more affected subnets' : 'Showing the latest available data']);
-  }
-  if (latest) rows.push(['Latest alert', '#events/alerts', latest.title, escape(relative(latest.at))]);
-  if (!rows.length) return empty(subnets.length && events ? 'No deadlines, source issues or alerts to flag.' : 'Checking deadlines and alerts…');
-  return '<ul class="attention-list">' + rows.map(([label, href, title, detail]) =>
-    '<li><span>' + escape(label) + '</span><a href="' + href + '">' + escape(title) + '</a><small>' + detail + '</small></li>').join('') + '</ul>';
+function tile(label, value, detail, href, tone = '') {
+  return '<a class="stat ' + tone + '" href="' + href + '"><span>' + label + '</span><strong>' + value + '</strong><small>' + detail + '</small></a>';
+}
+
+// The questions to answer first: what is running, what is due, what it pays, what changed, and whether the data is current.
+function summary(subnets, events) {
+  if (!subnets.length) return ['Running competitions', 'Next deadline', 'Miner allocation', 'Alerts in 24 h', 'Sources'].map(label => tile(label, '—', 'Loading…', '#overview')).join('');
+  const running = subnets.map(subnet => subnet.competitions.filter(isOpen).length);
+  const upcoming = upcomingSteps(subnets);
+  const next = upcoming[0];
+  const soon = upcoming.filter(({ step }) => Date.parse(step.at) <= Date.now() + DAY).length;
+  const amounts = subnets.map(subnet => minerTaoPerDay(chainOf(subnet.netuid)));
+  const known = amounts.filter(Number.isFinite);
+  const alerts = (events || []).filter(event => event.severity === 'alert' && event.kind !== 'source' && Date.parse(event.at) >= Date.now() - DAY);
+  const late = subnets.filter(subnet => subnet.health.some(source => !source.ok));
+  return tile('Running competitions', running.reduce((sum, count) => sum + count, 0), 'on ' + running.filter(Boolean).length + ' of ' + subnets.length + ' subnets', '#overview') +
+    (next ? tile('Next deadline', escape(relative(next.step.at)), escape(next.subnet.name + ' · ' + next.step.label + (soon > 1 ? ' · ' + soon + ' within 24 h' : '')),
+      competitionHref(next.subnet, next.competition), soon ? 'warn' : '') : tile('Next deadline', 'None', 'No upcoming dates are published', '#overview')) +
+    tile('Miner allocation', known.length ? money(known.reduce((sum, value) => sum + value, 0), 'TAO-eq / day') : '—',
+      known.length === subnets.length ? 'all ' + subnets.length + ' subnets together' : known.length + ' of ' + subnets.length + ' subnets have a quote', '#overview') +
+    tile('Alerts in 24 h', events ? alerts.length : '—', events ? escape(alerts[0] ? alerts[0].subnet + ' · ' + alerts[0].title : 'Nothing new') : 'Loading…', '#events/alerts', alerts.length ? 'alert' : '') +
+    (late.length ? tile('Sources', late.length + ' delayed', escape(late.map(subnet => subnet.health.filter(source => !source.ok).map(source => source.name).join(', ')).join(', ')), '#sn/' + late[0].netuid + '/emissions', 'warn')
+      : tile('Sources', 'All current', 'every subnet responding', '#overview', 'good'));
+}
+
+function scanRow({ subnet, lead, step, miners }, max) {
+  const bad = subnet.health.filter(source => !source.ok).map(source => source.name);
+  const chain = chainOf(subnet.netuid);
+  const more = subnet.competitions.filter(isOpen).length - 1;
+  const quote = (chainIsLive(subnet.netuid) ? 'Finalized Finney quote' : 'Latest available chain quote') + (chain.priceBlock ? ' · block #' + chain.priceBlock.toLocaleString('en') : '');
+  return '<tr role="row"' + (lead ? '' : ' class="quiet"') + '><td role="cell" class="scan-identity"><a href="' + competitionHref(subnet) +
+    '"><span class="subnet-id">SN' + subnet.netuid + '</span><strong>' + escape(subnet.name) + '</strong></a></td>' +
+    (lead ? '<td role="cell" class="scan-competition"><a href="' + competitionHref(subnet, lead) + '">' + escape(lead.name) + '</a><div>' + badge(competitionStatus(lead)) +
+        (more > 0 && isOpen(lead) ? '<small>+' + more + ' more running</small>' : '') + '</div></td>' +
+      '<td role="cell" class="scan-milestone' + (step && Date.parse(step.at) <= Date.now() + DAY ? ' soon' : '') + '">' + (step ? compactStep(step) : '<span class="none">—</span>') + '</td>' +
+      '<td role="cell" class="scan-leader"><span class="scan-mobile-label">Leader </span>' + (lead.champion ? who(lead.champion) : '<span class="none">—</span>') + '</td>'
+      : '<td role="cell" class="scan-competition" colspan="3"><span class="none">No competition listed</span></td>') +
+    '<td role="cell" class="scan-amount"><a href="#sn/' + subnet.netuid + '/emissions" title="' + escape(taoText(miners) + ' a day · ' + quote) + '">' +
+      money(miners, '') + '<span class="scan-mobile-label"> TAO-eq / day</span>' + meter(miners, max) + '</a></td>' +
+    '<td role="cell" class="scan-health">' + (bad.length ? '<a href="#sn/' + subnet.netuid + '/emissions" title="' + escape(bad.join(', ')) + '">' + badge('Delayed') + '</a>' : '<span>OK</span>') + '</td></tr>';
 }
 
 function scanRows(subnets, sort, filter) {
-  const visible = filter === 'all' ? subnets : subnets.filter(subnet => {
-    const robotics = isRobotics(SUBNETS.find(item => item.netuid === subnet.netuid));
-    return filter === 'robotics' ? robotics : !robotics;
-  });
+  const robotics = subnet => isRobotics(SUBNETS.find(item => item.netuid === subnet.netuid));
+  const visible = filter === 'all' ? subnets : subnets.filter(subnet => robotics(subnet) === (filter === 'robotics'));
   const rows = visible.map(subnet => {
     const soonest = sort === 'deadline' ? upcomingSteps([subnet])[0] : null;
     const lead = soonest?.competition || leadCompetition(subnet);
@@ -58,26 +78,13 @@ function scanRows(subnets, sort, filter) {
     (b.step ? Date.parse(b.step.at) : Infinity));
   if (sort === 'health') rows.sort((a, b) => a.subnet.health.every(source => source.ok) - b.subnet.health.every(source => source.ok));
   if (!rows.length) return empty(subnets.length ? 'No subnets match this filter.' : state.errors.overview || 'Loading subnets…');
+  const max = Math.max(0, ...rows.map(row => row.miners).filter(Number.isFinite));
+  const grouped = sort === 'default' && filter === 'all';
   return '<div class="scan-table"><table role="table" aria-label="Subnet overview"><thead role="rowgroup"><tr role="row">' +
-    ['Subnet', 'Competition', 'Next milestone', 'Leader', 'Miners · TAO-eq/day', 'Sources'].map(label =>
+    ['Subnet', 'Competition', 'Next milestone', 'Leader', 'Miners, TAO-eq / day', 'Source'].map(label =>
       '<th scope="col" role="columnheader">' + label + '</th>').join('') + '</tr></thead><tbody role="rowgroup">' +
-    rows.map(({ subnet, lead, step, miners }) => {
-      const bad = subnet.health.filter(source => !source.ok).map(source => source.name);
-      const chain = chainOf(subnet.netuid);
-      const running = subnet.competitions.filter(isOpen).length;
-      return '<tr role="row"><td role="cell" class="scan-identity"><a href="' + competitionHref(subnet) +
-        '"><span class="subnet-id">SN' + subnet.netuid + '</span><strong>' + escape(subnet.name) + '</strong></a></td>' +
-        '<td role="cell" class="scan-competition">' + (lead ? '<a href="' + competitionHref(subnet, lead) + '">' + escape(lead.name) +
-          '</a><div>' + badge(competitionStatus(lead)) + (running > 1 ? '<small>' + running + ' running</small>' : '') + '</div>' : 'No competition listed') + '</td>' +
-        '<td role="cell" class="scan-milestone">' + (step ? '<a href="' + competitionHref(subnet, lead) + '">' + compactStep(step) + '</a>' : '—') + '</td>' +
-        '<td role="cell" class="scan-leader"><span class="scan-mobile-label">Leader </span>' + who(lead?.champion) + '</td>' +
-        '<td role="cell" class="scan-amount"><a href="#sn/' + subnet.netuid + '/emissions" title="' +
-          (chainIsLive(subnet.netuid) ? 'Finalized Finney quote' : 'Latest available chain quote') +
-          (chain.priceBlock ? ' · block #' + chain.priceBlock.toLocaleString('en') : '') + '"><span class="scan-mobile-label">Miners · </span>' + escape(taoText(miners)) +
-        '<span class="scan-mobile-label"> / day</span></a></td>' +
-        '<td role="cell" class="scan-health">' + (bad.length ? '<a href="#sn/' + subnet.netuid + '/emissions" title="' + escape(bad.join(', ')) +
-          '">' + badge('Delayed') + '</a>' : '<span>OK</span>') + '</td></tr>';
-    }).join('') + '</tbody></table></div>';
+    rows.map((row, index) => (grouped && !robotics(row.subnet) && (index === 0 || robotics(rows[index - 1].subnet))
+      ? '<tr role="row" class="scan-group"><td role="cell" colspan="6">Also watched · not robotics</td></tr>' : '') + scanRow(row, max)).join('') + '</tbody></table></div>';
 }
 
 function comparison(subnets) {
@@ -92,30 +99,27 @@ function comparison(subnets) {
     return [
       '<a class="detail-link" href="#sn/' + subnet.netuid + '"><strong>SN' + subnet.netuid + '</strong> ' +
         escape(meta?.name || subnet.name) + '</a>' + (isRobotics(meta) ? '' : ' <small class="subnet-tag">Not robotics</small>'),
-      [open + ' / ' + subnet.competitions.length], [share(chain.emissionShare)], [taoText(minerTaoPerDay(chain))],
-      [taoText(allocation.withheld)], [taoText(allocation.validator)], [taoText(allocation.owner)],
-      [Number.isFinite(chain.price) ? chain.price.toFixed(5) + ' τ' : '—'], [tao(chain.registrationCost)],
+      [open + ' / ' + subnet.competitions.length], [share(chain.emissionShare)], [money(minerTaoPerDay(chain), '')],
+      [money(allocation.withheld, '')], [money(allocation.validator, '')], [money(allocation.owner, '')],
+      [Number.isFinite(chain.price) ? chain.price.toFixed(5) : '—'], [tao(chain.registrationCost)],
       [(chain.earningMiners ?? '—') + ' / ' + (chain.uids ?? '—')], [chain.earningColdkeys ?? '—'], [share(top?.share)],
-      discord?.stats?.lastMessageAt ? when(discord.stats.lastMessageAt) : '—', github ? when(github.date) : '—',
+      ago(discord?.stats?.lastMessageAt), ago(github?.date),
       badge(({ ok: 'Responding', partial: 'Partial', down: 'Failing' })[healthState(subnet)]),
     ];
   });
-  const headers = ['Subnet', ['Running / listed'], ['Injected share'], ['Miner TAO-eq / day'], ['Withheld TAO-eq / day'],
-    ['Validator TAO-eq / day'], ['Owner TAO-eq / day'], ['Token price (TAO)'], ['Register'], ['Earning miners / UIDs'],
-    ['Earning coldkeys'], ['Top operator'], 'Last Discord', 'Last code change', 'Sources'];
-  return '<div class="table-note">Reward budgets are TAO-equivalent estimates at each subnet’s displayed on-chain quote, before swap costs. ' +
-    'Pool injection is actual TAO liquidity. Validator budgets include stakers.</div>' + table(headers, rows, 'Subnet comparison');
+  const headers = ['Subnet', ['Running / listed'], ['Injected share'], ['Miners'], ['Withheld'], ['Validators'], ['Owner'],
+    ['Token price, TAO'], ['Register'], ['Earning miners / UIDs'], ['Earning coldkeys'], ['Top operator'], 'Last Discord', 'Last code', 'Sources'];
+  return table(headers, rows, 'Subnet comparison') + '<div class="table-note">Miners, withheld, validators and owner are TAO-eq a day at each subnet’s on-chain quote, before swap costs. ' +
+    'Injected share is actual TAO liquidity. Validators include stakers.</div>';
 }
 
 function upcoming(subnets) {
   const steps = upcomingSteps(subnets);
   if (!steps.length) return empty(subnets.length ? 'No upcoming steps are published.' : 'Loading schedules…');
-  return '<ul class="activity-list">' + steps.map(({ subnet, competition, step }) => {
-    const soon = Date.parse(step.at) - Date.now() <= 24 * 3600_000;
-    return '<li><span class="emission-rank">SN' + subnet.netuid + '</span><div>' + link(competition.url, competition.name) +
-      '<small class="activity-meta">' + escape(subnet.name + ' · ' + step.label) + '</small></div><div class="activity-tail">' +
-      (soon ? badge('Within 24 h') : '') + '<small><strong>' + escape(relative(step.at)) + '</strong></small><small>' + date(step.at) + '</small></div></li>';
-  }).join('') + '</ul>';
+  return '<ul class="deadline-list">' + steps.map(({ subnet, competition, step }) =>
+    '<li class="' + (Date.parse(step.at) - Date.now() <= DAY ? 'soon' : '') + '"><time datetime="' + escape(step.at) + '" title="' + escape(timestamp(step.at)) + '"><strong>' +
+      escape(relative(step.at)) + '</strong><small>' + escape(date(step.at)) + '</small></time><div><a href="' + competitionHref(subnet, competition) + '">' + escape(competition.name) +
+      '</a><small>' + escape(subnet.name + ' · ' + step.label) + '</small></div></li>').join('') + '</ul>';
 }
 
 export function freshness(compact = false) {
@@ -123,7 +127,7 @@ export function freshness(compact = false) {
   if (!feed) return escape(state.errors.overview || 'Loading the latest snapshot…');
   const age = Date.now() - Date.parse(feed.checkedAt);
   const discord = state.data.discord;
-  if (compact) return '<span title="' + escape(date(feed.checkedAt)) + '">Snapshot ' + escape(relative(feed.checkedAt)) + '</span>' +
+  if (compact) return '<span title="' + escape(timestamp(feed.checkedAt)) + '">Snapshot ' + escape(relative(feed.checkedAt)) + '</span>' +
     (chainIsLive() ? ' · Finney finalized' : ' · Chain snapshot') +
     (age > 30 * 60_000 ? ' · <strong class="stale-text">Snapshot delayed</strong>' : '');
   return 'Snapshot ' + date(feed.checkedAt) + ' · ' +
@@ -142,17 +146,15 @@ export const overviewView = {
     for (const subnet of SUBNETS) load('github-' + subnet.github, '/api/github?org=' + encodeURIComponent(subnet.github), force);
   },
   mount(root) {
-    root.innerHTML = '<div class="view-heading scan-heading"><h1>Subnet overview</h1><p id="freshness" role="status"></p></div>' +
-      '<section class="panel attention-panel"><div class="panel-heading"><h2>Needs attention</h2>' +
-      '<a class="detail-link" href="#events">All events</a></div><div id="overview-attention"></div></section>' +
-      '<section class="panel section-block"><div class="panel-heading scan-toolbar"><h2>Subnets</h2><div>' +
+    root.innerHTML = '<div class="view-heading"><h1>Overview</h1><p id="freshness" role="status"></p></div>' +
+      '<div class="stat-row" id="overview-summary"></div>' +
+      '<div class="overview-layout"><section class="panel"><div class="panel-heading scan-toolbar"><h2>Subnets</h2><div>' +
       '<label>Show <select id="overview-filter"><option value="all">All subnets</option><option value="robotics">Robotics</option><option value="watched">Also watched</option></select></label>' +
       '<label>Sort <select id="overview-sort"><option value="default">Default order</option><option value="deadline">Next milestone</option><option value="reward">Miner allocation</option><option value="health">Source problems</option></select></label></div></div>' +
       '<div id="overview-scan"></div></section>' +
-      '<details class="panel overview-detail section-block"><summary>Full subnet comparison</summary><div id="overview-compare"></div></details>' +
-      '<div class="overview-panels section-block">' +
-      '<section class="panel"><div class="panel-heading"><h2>Recent activity</h2><a class="detail-link" href="#events">All events</a></div><div id="overview-events"></div></section>' +
-      '<section class="panel"><div class="panel-heading"><h2>Upcoming milestones</h2></div><div id="overview-upcoming"></div></section></div>';
+      '<div class="overview-rail"><section class="panel"><div class="panel-heading"><h2>Upcoming</h2></div><div id="overview-upcoming"></div></section>' +
+      '<section class="panel"><div class="panel-heading"><h2>Latest alerts</h2><a class="detail-link" href="#events">All events</a></div><div id="overview-events"></div></section></div></div>' +
+      '<details class="panel overview-detail section-block"><summary>Compare all subnets</summary><div id="overview-compare"></div></details>';
     for (const id of ['overview-sort', 'overview-filter']) root.querySelector('#' + id).addEventListener('change', () => this.update());
   },
   update() {
@@ -163,9 +165,9 @@ export const overviewView = {
       if (element.markup !== html) { element.markup = html; element.innerHTML = html; }
     };
     set('freshness', freshness(true));
-    set('overview-attention', attention(subnets, events?.data));
+    set('overview-summary', summary(subnets, events?.data));
     set('overview-scan', scanRows(subnets, document.getElementById('overview-sort').value, document.getElementById('overview-filter').value));
-    set('overview-events', events ? eventList((events.data || []).slice(0, 8)) : empty(state.errors.events || 'Loading events…'));
+    set('overview-events', events ? eventList((events.data || []).filter(event => event.severity === 'alert').slice(0, 8)) : empty(state.errors.events || 'Loading events…'));
     set('overview-upcoming', upcoming(subnets));
     const registry = state.data.overview?.data;
     const candidates = registry?.candidates;

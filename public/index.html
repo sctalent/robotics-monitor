@@ -4,9 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Monitor the Bittensor robotics subnets, and a few watched alongside them: competitions, champions, deadlines, chain state, team announcements and code changes.">
-  <meta name="theme-color" content="#f7f8fc">
+  <meta name="color-scheme" content="light dark">
+  <script>try { const theme = localStorage.getItem('robotics-theme'); if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme; } catch {}</script>
   <title>Robotics Subnets Monitor</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%235e3be3'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='700' font-size='19' fill='white' text-anchor='middle'%3ER%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="./styles.css">
   <script type="module" src="./app.js"></script>
 </head>
@@ -22,13 +26,15 @@
       </nav>
       <div class="top-actions">
         <span class="source-status" id="source-status" role="status"><i></i>Connecting</span>
+        <button class="icon-button" type="button" id="theme" aria-label="Switch between light and dark" title="Switch between light and dark"><span data-icon="sun"></span></button>
         <button class="button" type="button" id="refresh" aria-label="Refresh"><span data-icon="refresh"></span><span class="refresh-label">Refresh</span></button>
       </div>
     </div>
+    <nav class="subnet-strip" id="subnet-strip" aria-label="Subnets"></nav>
   </header>
   <main id="main">
     <div class="view" id="view" tabindex="-1"></div>
-    <footer class="footer"><span>Finney mainnet</span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://www.nepher.ai/" target="_blank" rel="noopener">Nepher</a><a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto</a><a href="https://swarm124.com/" target="_blank" rel="noopener">Swarm</a><a href="https://unidroid.ai/" target="_blank" rel="noopener">Unidroid</a><a href="https://discord.com/invite/bittensor" target="_blank" rel="noopener">Bittensor Discord</a><a href="https://github.com/sctalent/robotics-monitor" target="_blank" rel="noopener">Monitor source <span data-icon="out"></span></a></footer>
+    <footer class="footer"><span>Finney mainnet</span><span id="time-zone"></span><a href="https://metagraph.sh/docs/metagraph" target="_blank" rel="noopener">Metagraphed</a><a href="https://www.nepher.ai/" target="_blank" rel="noopener">Nepher</a><a href="https://openroboto.ai/" target="_blank" rel="noopener">OpenRoboto</a><a href="https://swarm124.com/" target="_blank" rel="noopener">Swarm</a><a href="https://unidroid.ai/" target="_blank" rel="noopener">Unidroid</a><a href="https://discord.com/invite/bittensor" target="_blank" rel="noopener">Bittensor Discord</a><a href="https://github.com/sctalent/robotics-monitor" target="_blank" rel="noopener">Monitor source <span data-icon="out"></span></a></footer>
   </main>
   <div class="toast" id="toast" role="status" hidden></div>
 </body>

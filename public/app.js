@@ -38,6 +38,13 @@ function navigation(route) {
     if (current) item.setAttribute('aria-current', 'page'); else item.removeAttribute('aria-current');
   }
   $('subnet-picker').value = route.netuid || '';
+  for (const item of $('subnet-strip').querySelectorAll('a')) {
+    const current = Number(item.dataset.netuid) === route.netuid;
+    // Switching subnets keeps the section when the other subnet has it.
+    const section = route.section && tabsOf(subnetByNetuid(item.dataset.netuid)).some(([id]) => id === route.section) ? route.section : 'competitions';
+    item.href = '#sn/' + item.dataset.netuid + '/' + section;
+    if (current) { item.setAttribute('aria-current', 'page'); item.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } else item.removeAttribute('aria-current');
+  }
   document.title = (route.page === 'overview' ? '' : title(route) + ' · ') + 'Robotics Subnets Monitor';
 }
 
@@ -60,6 +67,12 @@ function render() {
       route.section === 'discord' ? 'discord' : 'details-' + route.netuid;
     if (state.errors[key] || state.data[key]?.stale) failures.push(
       route.section === 'github' ? 'GitHub' : route.section === 'discord' ? 'Discord' : 'Project details');
+  }
+  for (const item of $('subnet-strip').querySelectorAll('a')) {
+    const subnet = subnets.find(row => row.netuid === Number(item.dataset.netuid));
+    const late = subnet?.health.filter(source => !source.ok).map(source => source.name) || [];
+    item.classList.toggle('late', late.length > 0);
+    item.title = item.dataset.name + (late.length ? ' · delayed: ' + late.join(', ') : '');
   }
   const sources = [...new Set(failures)];
   const loaded = state.data.overview || (route.page === 'events' && state.data.events);
@@ -98,6 +111,8 @@ for (const [label, robotics] of [['Robotics', true], ['Also watched', false]]) {
   const options = SUBNETS.filter(subnet => isRobotics(subnet) === robotics).map(subnet =>
     '<option value="' + subnet.netuid + '">' + escape(subnet.name) + ' · SN' + subnet.netuid + '</option>').join('');
   $('subnet-picker').insertAdjacentHTML('beforeend', '<optgroup label="' + label + '">' + options + '</optgroup>');
+  $('subnet-strip').insertAdjacentHTML('beforeend', '<div role="group" aria-label="' + label + '">' + SUBNETS.filter(subnet => isRobotics(subnet) === robotics).map(subnet =>
+    '<a href="#sn/' + subnet.netuid + '" data-netuid="' + subnet.netuid + '" data-name="' + escape(subnet.name) + '"><small>' + subnet.netuid + '</small>' + escape(subnet.short) + '</a>').join('') + '</div>');
 }
 $('subnet-picker').addEventListener('change', event => {
   const subnet = subnetByNetuid(event.target.value);
@@ -114,6 +129,13 @@ document.querySelector('.skip').addEventListener('click', event => {
   $('view').scrollIntoView();
 });
 for (const element of document.querySelectorAll('[data-icon]')) element.innerHTML = icon(element.dataset.icon);
+$('time-zone').textContent = 'Times in ' + (Intl.DateTimeFormat().resolvedOptions().timeZone || 'your local time zone');
+$('theme').addEventListener('click', () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  try { localStorage.setItem('robotics-theme', root.dataset.theme); } catch { /* This page only. */ }
+});
 $('refresh').addEventListener('click', () => { refresh(true); pollChain(); });
 window.addEventListener('hashchange', () => { show(); pollChain(); });
 document.addEventListener('click', async event => {
