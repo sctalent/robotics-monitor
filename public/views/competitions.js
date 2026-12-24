@@ -214,7 +214,9 @@ export function mountCompetitionDashboard(body, meta, initialId, onSelection) {
         delete records.dataset.detail;
         records.sections = [];
         records.innerHTML = item ? empty(state.errors['sn80-submissions-' + selected] ||
-          (meta.netuid === 80 && !snapshot ? 'Loading this season’s submissions…' : standings ? 'No submission records are published for this competition.' : 'No standings or submission records are published for this competition.')) : '';
+          (meta.netuid === 80 && !snapshot ? 'Loading this season’s submissions…' :
+            // A failed or pending download says nothing about what the project publishes.
+            meta.netuid !== 42 && meta.details && !feed ? (state.errors['details-' + meta.netuid] ? 'Submission records could not be loaded. The page tries again every two minutes, or use Refresh.' : 'Loading submission records…') : standings ? 'No submission records are published for this competition.' : 'No standings or submission records are published for this competition.')) : '';
       }
       // Changing the selected board also changes the history window, including archived contests.
       const nextKey = selected + ':' + (item?.schedule || []).map(step => step.at).join('|');
