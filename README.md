@@ -2,7 +2,7 @@
 
 A monitor for the Bittensor robotics subnets: **Apex (SN1)**, **CADmind (SN42)**, **Nepher Robotics (SN49)**, **Attune (SN58)**, **OpenRoboto (SN80)**, **THOR (SN112)**, **Swarm (SN124)** and **Unidroid (SN131)**. This includes every subnet the Metagraphed registry tags as robotics, plus Apex’s robotics competitions; when the registry tags a new one, the monitor raises an alert so it can be added.
 
-It also watches four subnets that are not robotics: **Score (SN44)**, camera computer vision on edge Jetson units; **coldev (SN72)**, a software-development subnet in the slot that was StreetVision; **Sentinel (SN78)**, confidential MCP servers for AI agents in the slot that was Loosh AI, then Vocence and UMI; and **Carbon (SN116)**, fast stand-ins for engineering physics simulations. They have the same pages and alerts and are marked "Not robotics" on the overview. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
+It also watches four subnets that are not robotics: **Autonomy (SN44)**, formerly Score, which tests AI agents and machines in simulated copies of the real world; **coldev (SN72)**, a software-development subnet in the slot that was StreetVision; **Sentinel (SN78)**, confidential MCP servers for AI agents in the slot that was Loosh AI, then Vocence and UMI; and **Carbon (SN116)**, fast stand-ins for engineering physics simulations. They have the same pages and alerts and are marked "Not robotics" on the overview. It shows competitions, champions, deadlines, chain state, team announcements and code changes, and sends alerts to Telegram.
 
 Site: https://sctalent.github.io/robotics-monitor/
 
@@ -58,7 +58,7 @@ The server files share one scope: `scripts/bundle.mjs` concatenates them into on
 | SN112 THOR | Customer payments and buybacks from the Transactions table on `thormachines.ai/revenue` |
 | SN124 Swarm | `swarm124.com/api` leaderboard and King of the Hill per active family. The old `api.swarm124.com` is no longer public. |
 | SN131 Unidroid | `api.unidroid.ai/v1` challenges and their leaderboards |
-| SN44 Score, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
+| SN44 Autonomy, SN72 coldev, SN78 Sentinel | No competition data is published; chain, miners, GitHub and announcements are tracked. |
 | SN116 Carbon | `dashboard.carbonphysics.ai/data` board index and one file per board: king, to beat, margin, standings, graded counts, crown changes. Read by the build (the files allow no browsers). |
 
 All allocation, earnings, pool, accrual and payout amounts on the page use **TAO-eq** (alpha valued at a dated, block-tagged Finney quote). Native TAO fees and liquidity injection retain TAO units. Historical amounts and emission history are explicitly revalued at the displayed quote, rather than presented as historical TAO receipts. Missing verified quotes produce “Unavailable”, not zero. Source alpha amounts remain in snapshots and conversion tooltips for auditability; ratios, ranks, scores, USD/USDC customer receipts and quoted announcements retain their own units.

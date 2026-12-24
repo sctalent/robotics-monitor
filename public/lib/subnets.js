@@ -53,8 +53,8 @@ export const SUBNETS = [
   },
   // Watched alongside, not robotics. Some were once listed as robotics; their slots have changed purpose or owner.
   {
-    netuid: 44, slug: 'score', name: 'Score', short: 'Score', robotics: false,
-    focus: 'Computer vision on cameras: Jetson units at fuel stations. Physical edge hardware, not robotics.',
+    netuid: 44, slug: 'autonomy', name: 'Autonomy', short: 'Autonomy', robotics: false,
+    focus: 'Testing AI agents and machines in simulated copies of the real world. Formerly Score, computer vision on cameras.',
     site: 'https://www.wearescore.com/', competitionsUrl: 'https://www.wearescore.com/', github: 'score-technologies',
   },
   {

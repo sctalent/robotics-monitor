@@ -5,7 +5,7 @@ const COMPETITION_SOURCES = { 1: 'Apex competitions', 49: 'Nepher tournaments', 
   116: 'Carbon boards', 124: 'Swarm King of the Hill', 131: 'Unidroid challenges' };
 const NO_COMPETITIONS = {
   42: 'CADmind publishes no competition or leaderboard data. Chain, miners, GitHub and announcements are tracked.',
-  44: 'Not a robotics subnet: computer vision on cameras (Jetson units at fuel stations). Score publishes no competition data; chain, miners, GitHub and announcements are tracked.',
+  44: 'Not a robotics subnet: Autonomy (formerly Score, computer vision on cameras) tests AI agents and machines in simulated copies of the real world. It publishes no competition data; chain, miners, GitHub and announcements are tracked.',
   72: 'Not a robotics subnet: this slot, once StreetVision (street imagery for autonomous driving), is now coldev, a software-development subnet. No competition data is published; chain, miners, GitHub and announcements are tracked.',
   78: 'Not a robotics subnet: Sentinel (vocence.ai) runs confidential MCP servers for AI agents. The slot was Loosh AI, then Vocence and UMI. No competition data is published; chain, miners, GitHub and announcements are tracked.',
 };
