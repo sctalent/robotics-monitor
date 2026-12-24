@@ -93,7 +93,7 @@ Each run compares its snapshots with the previous run's, kept in the Actions cac
 
 ### How fast alerts arrive
 
-A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every third run (every 15 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 16. A source is reported failing after 30 minutes, and deadlines alert when a step first enters the 24-hour window.
+A run starts every 5 minutes and takes under a minute; Telegram is sent after the page deploys. Competition, chain and Discord sources are read every run, GitHub every third run (every 15 minutes). So most alerts arrive within about 6 minutes of the change, GitHub ones within about 16. A source is reported failing once, after 30 minutes, and again only if it recovers and then fails, and deadlines alert when a step first enters the 24-hour window.
 
 ### New seasons, challenges and tracks
 

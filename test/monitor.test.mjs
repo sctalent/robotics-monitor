@@ -95,6 +95,37 @@ test('competition and registry recovery use the last successful lists, including
   assert.deepEqual(compare(snapshot(5, [competition('A')]), unavailable), []);
 });
 
+// Replays a run every five minutes. The event log starts empty each time, as it is once newer events push an old alert out.
+function replay(minutes, isUp, previous, history = []) {
+  const events = [];
+  for (const minute of minutes) {
+    const current = mergeOverview(snapshot(minute, isUp(minute) ? [] : null, isUp(minute) ? [] : null), previous, at(minute));
+    events.push(...compare(current, previous, history).filter(event => event.kind === 'source').map(event => [minute, event.severity, event.title]));
+    previous = current;
+  }
+  return { events, previous };
+}
+const everyFive = (from, to) => Array.from({ length: (to - from) / 5 + 1 }, (_, index) => from + index * 5);
+
+test('an outage alerts once however long it lasts, and a new one after recovery alerts again', () => {
+  const week = 7 * 1440;
+  const { events } = replay(everyFive(5, week + 60), minute => minute >= week && minute < week + 10, mergeOverview(snapshot(0, []), null, at(0)));
+  assert.deepEqual(events, [[35, 'alert', 'Boards has been failing for 30 min'], [week, 'notice', 'Boards recovered'],
+    [week + 40, 'alert', 'Boards has been failing for 30 min']]);
+});
+
+test('an outage reported before the marker existed stays quiet once its alert leaves the log', () => {
+  const start = replay(everyFive(5, 600), () => false, mergeOverview(snapshot(0, []), null, at(0))).previous;
+  // State saved by the earlier version: no marker, with the alert still in the event log.
+  const saved = structuredClone(start);
+  for (const source of saved.data.subnets[0].health) delete source.outageReported;
+  const alert = compare(saved, saved).find(event => event.kind === 'source');
+  assert.equal(alert.severity, 'alert');
+  const first = replay([605], () => false, saved, [alert]);
+  assert.deepEqual(first.events, []);
+  assert.deepEqual(replay(everyFive(610, 900), () => false, first.previous).events, []);
+});
+
 test('GitHub recovery picks up releases published during the outage', () => {
   const before = { data: [], checkedAt: at(0), stale: true };
   const after = { data: [{ kind: 'releases', repo: 'repo', title: 'v1', url: 'https://example.org/v1', date: at(15) }] };

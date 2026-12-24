@@ -48,6 +48,8 @@ function rulesTopic(changes) {
   return 'settings';
 }
 
+const isOutage = (failingSince, nowMs) => nowMs - Date.parse(failingSince) >= SOURCE_DOWN_MS;
+
 // Keep the last good competition and chain data for a subnet whose source failed, and track how long each source has failed.
 export function mergeOverview(current, previous, now) {
   const before = new Map((previous?.data?.subnets || []).map(subnet => [subnet.netuid, subnet]));
@@ -55,9 +57,10 @@ export function mergeOverview(current, previous, now) {
     const prior = before.get(subnet.netuid);
     const health = subnet.health.map(source => {
       const old = prior?.health?.find(item => item.name === source.name);
-      return source.ok
-        ? { ...source, lastOkAt: now }
-        : { ...source, lastOkAt: old?.lastOkAt || null, failingSince: (!old || old.ok ? now : old.failingSince || now) };
+      if (source.ok) return { ...source, lastOkAt: now };
+      const failingSince = !old || old.ok ? now : old.failingSince || now;
+      // Remembered with the outage itself: the event log is capped, so a long outage outlives its own alert there.
+      return { ...source, lastOkAt: old?.lastOkAt || null, failingSince, outageReported: isOutage(failingSince, Date.parse(now)) };
     });
     const detailFailed = health[2] && !health[2].ok;
     const chainFailed = health.slice(0, 2).every(source => !source.ok);
@@ -193,13 +196,14 @@ function overviewEvents(current, previous, add, now) {
       const shared = ['Chain economics', 'Emission splits', 'Emission flows'].includes(source.name);
       const owner = shared ? { netuid: null, subnet: 'All subnets' } : tag;
       const scope = shared ? 'shared' : subnet.netuid;
-      if (!source.ok && source.failingSince && nowMs - Date.parse(source.failingSince) >= SOURCE_DOWN_MS) {
+      const old = prior?.health?.find(item => item.name === source.name);
+      // One alert per outage. After that it stays quiet until the source recovers.
+      if (!source.ok && source.failingSince && isOutage(source.failingSince, nowMs) && !(old && !old.ok && old.outageReported)) {
         add({ ...owner, id: scope + ':' + source.name + ':down:' + source.failingSince, severity: 'alert', kind: 'source',
           title: source.name + ' has been failing for ' + outageText(nowMs - Date.parse(source.failingSince)),
           detail: source.error || 'Source unavailable.' });
       }
-      const old = prior?.health?.find(item => item.name === source.name);
-      if (source.ok && old && !old.ok && old.failingSince && nowMs - Date.parse(old.failingSince) >= SOURCE_DOWN_MS) {
+      if (source.ok && old && !old.ok && old.failingSince && isOutage(old.failingSince, nowMs)) {
         add({ ...owner, id: scope + ':' + source.name + ':up:' + old.failingSince, severity: 'notice', kind: 'source',
           title: source.name + ' recovered', detail: 'Failing since ' + old.failingSince.replace('T', ' ').slice(0, 16) + ' UTC.' });
       }
